@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Build output
+build/
+cmake-build-*/
+Builds/
+JuceLibraryCode/
+
+# Xcode
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+DerivedData/
+
+# Editors
+.idea/
+.vscode/
