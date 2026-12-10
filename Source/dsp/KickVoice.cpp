@@ -1,20 +1,146 @@
 #include "dsp/KickVoice.h"
 
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
 namespace kicker
 {
+namespace
+{
+constexpr float attackMs = 0.5f;
+constexpr float retriggerFadeMs = 2.0f;
+constexpr float outputTrim = 0.891f; // -1 dB headroom after the shaper
+constexpr float silenceDb = -100.0f;
+constexpr uint32_t noiseSeed = 0x9e3779b9u;
+
+float dbToGain (float db) { return std::pow (10.0f, db / 20.0f); }
+
+float nextNoise (uint32_t& state)
+{
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return static_cast<float> (state) / 2147483648.0f - 1.0f;
+}
+}
+
 void KickVoice::prepare (double newSampleRate)
 {
     sampleRate = newSampleRate;
-    active = false;
+    current = {};
+    tail = {};
+    tailFadeRemaining = 0;
+    tailFadeLength = std::max (1, static_cast<int> (retriggerFadeMs * 0.001 * sampleRate));
 }
 
-void KickVoice::trigger (float)
+void KickVoice::trigger (int midiVelocity)
 {
-    active = true;
+    if (current.active)
+    {
+        tail = current;
+        tailFadeRemaining = tailFadeLength;
+    }
+
+    const float velocity = std::clamp (midiVelocity, 0, 127) / 127.0f;
+    current = {};
+    current.active = true;
+    current.velocityGain = 1.0f - params.velocitySensitivity * (1.0f - velocity);
+    current.noiseState = noiseSeed;
+}
+
+void KickVoice::render (float* output, int numSamples)
+{
+    for (int i = 0; i < numSamples; ++i)
+        output[i] = renderSample();
 }
 
 float KickVoice::renderSample()
 {
-    return 0.0f;
+    float out = 0.0f;
+
+    if (current.active)
+        out += renderHit (current);
+
+    if (tail.active)
+    {
+        const float fade = static_cast<float> (tailFadeRemaining) / static_cast<float> (tailFadeLength);
+        out += renderHit (tail) * fade;
+        if (--tailFadeRemaining <= 0)
+            tail.active = false;
+    }
+
+    return out;
+}
+
+float KickVoice::renderHit (Hit& hit)
+{
+    const float sr = static_cast<float> (sampleRate);
+    const float tMs = static_cast<float> (hit.samples) * 1000.0f / sr;
+
+    // Body: pitch falls exponentially (in octaves) from Tune + Sweep to Tune.
+    const float pitchEnv = std::exp (-tMs / std::max (params.sweepTimeMs, 0.1f));
+    const float freq = params.tuneHz * std::exp2 (params.sweepSemitones / 12.0f * pitchEnv);
+
+    const float phase = static_cast<float> (hit.phase);
+    const float sine = std::sin (2.0f * std::numbers::pi_v<float> * phase);
+    const float triangle = 4.0f * std::abs (std::fmod (phase + 0.75f, 1.0f) - 0.5f) - 1.0f;
+    const float body = sine + params.shape * (triangle - sine);
+
+    hit.phase += freq / sr;
+    hit.phase -= std::floor (hit.phase);
+
+    // Amp envelope: short linear attack, then exponential decay to -60 dB at Decay.
+    const float attack = std::min (1.0f, tMs / attackMs);
+    const float ampDb = -60.0f * tMs / std::max (params.decayMs, 1.0f);
+    const float amp = attack * dbToGain (ampDb);
+
+    // Click: seeded noise through a 2-pole high-pass, decaying ~35 dB over Click Length.
+    const float clickEnv = std::exp (-4.0f * tMs / std::max (params.clickLengthMs, 0.1f));
+    float click = 0.0f;
+    if (params.clickLevel > 0.0f)
+    {
+        const float cutoff = std::min (params.clickToneHz, 0.45f * sr);
+        const float g = std::tan (std::numbers::pi_v<float> * cutoff / sr);
+        const float k = std::numbers::sqrt2_v<float>;
+        const float noise = nextNoise (hit.noiseState);
+        const float high = (noise - (k + g) * hit.clickBand - hit.clickLow) / (1.0f + g * (g + k));
+        const float band = g * high + hit.clickBand;
+        const float low = g * band + hit.clickLow;
+        hit.clickBand = g * high + band;
+        hit.clickLow = g * band + low;
+        click = high * clickEnv * params.clickLevel;
+    }
+
+    float y = shape (attack * click + amp * body);
+
+    // Tone: one-pole low-pass. Impulse-invariant coefficient so the step response never overshoots.
+    const float toneCutoff = std::min (params.toneHz, 0.45f * sr);
+    const float toneCoeff = 1.0f - std::exp (-2.0f * std::numbers::pi_v<float> * toneCutoff / sr);
+    hit.toneState += toneCoeff * (y - hit.toneState);
+    y = hit.toneState;
+
+    ++hit.samples;
+    if (ampDb < silenceDb && clickEnv < dbToGain (silenceDb))
+        hit.active = false;
+
+    return y * dbToGain (params.levelDb) * hit.velocityGain;
+}
+
+float KickVoice::shape (float x) const
+{
+    const float gain = 1.0f + 9.0f * std::clamp (params.drive, 0.0f, 1.0f);
+
+    switch (params.driveMode)
+    {
+        case DriveMode::soft:
+            return outputTrim * std::tanh (gain * x) / std::tanh (gain);
+        case DriveMode::hard:
+            return outputTrim * std::clamp (gain * x, -1.0f, 1.0f);
+        case DriveMode::fold:
+            return outputTrim * std::sin (0.5f * std::numbers::pi_v<float> * gain * x);
+    }
+
+    return x;
 }
 }

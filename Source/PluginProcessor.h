@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "Parameters.h"
 #include "dsp/KickVoice.h"
 
 class KickerAudioProcessor : public juce::AudioProcessor
@@ -33,6 +34,7 @@ public:
     void setStateInformation (const void*, int) override {}
 
 private:
+    kicker::KickParams params;
     kicker::KickVoice voice;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickerAudioProcessor)

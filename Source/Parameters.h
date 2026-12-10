@@ -1,6 +1,31 @@
 #pragma once
 
-namespace kicker::params
+namespace kicker
 {
-// Parameter IDs and ranges are added in step 2 (Tune, Sweep, Sweep Time, Decay, Click, Drive).
+enum class DriveMode
+{
+    soft,
+    hard,
+    fold
+};
+
+// Sound parameters for one kick. Defaults were tuned by rendering and measuring against the
+// reference kicks (see docs/reference-kicks.md, "Rendered default vs. reference").
+// Host-exposed parameters (step 3) fill one of these per block.
+struct KickParams
+{
+    float tuneHz = 55.0f;          // settled pitch of the body
+    float shape = 0.0f;            // 0 = sine, 1 = triangle
+    float decayMs = 280.0f;        // amp envelope reaches -60 dB at this time
+    float sweepSemitones = 36.0f;  // starting pitch offset above Tune
+    float sweepTimeMs = 25.0f;     // time constant of the pitch envelope (settles within 10% in ~3x this)
+    float clickLevel = 0.5f;       // 0..1
+    float clickToneHz = 5000.0f;   // high-pass cutoff of the noise click
+    float clickLengthMs = 8.0f;    // click decays ~35 dB over this time
+    float drive = 0.3f;            // 0..1
+    DriveMode driveMode = DriveMode::soft;
+    float toneHz = 20000.0f;       // output low-pass cutoff
+    float levelDb = 0.0f;
+    float velocitySensitivity = 0.7f; // 0 = velocity ignored, 1 = full range
+};
 }

@@ -63,3 +63,6 @@ if(KICKER_BUILD_TESTS)
     enable_testing()
     add_subdirectory(Tests)
 endif()
+
+add_executable(KickerRender Tools/RenderKick.cpp Source/dsp/KickVoice.cpp)
+target_include_directories(KickerRender PRIVATE Source)

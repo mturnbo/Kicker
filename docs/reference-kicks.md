@@ -48,6 +48,41 @@ The pitch envelope is exponential in log-frequency: `f(t) = tune · 2^(sweep · 
 | Click | 0–100 % | 30 % | Short noise/impulse burst (~2–10 ms) mixed at the start |
 | Drive | 0–24 dB | 6 dB | tanh soft-clip with output gain compensation |
 
+## Rendered default vs. reference
+
+`KickerRender` (built alongside the plug-in) renders one kick with the default `KickParams` to a WAV file. I ran it with `build/KickerRender /tmp/kicker_default.wav` and measured the result with the same script used for the reference files. The results match at 44.1, 48 and 96 kHz.
+
+The first defaults, derived above, came out too dull and too short. The pitch was still gliding when the tail measurement started (63.7 Hz measured), the decay was 175 ms, and there was almost no click energy. I adjusted the defaults with a small parameter grid until the render landed near the reference medians:
+
+| Measure | Reference median | First defaults | Final defaults |
+|---|---|---|---|
+| Peak (dBFS) | ≈0 | −1.0 | −1.0 (fixed −1 dB headroom) |
+| RMS (dBFS) | −8.5 | −9.9 | −8.6 |
+| Decay to −40 dB (ms) | 227 | 175 | 234 |
+| Tail f0 (Hz) | 54.6 | 63.7 | 56.0 |
+| Sweep start (Hz) | 307 | 250 | 325 |
+| Sweep (octaves) | 2.5 | 1.97 | 2.53 |
+| Settle (ms) | 118 | 91 | 85 |
+| Click (dB HF ratio) | −16.4 | −33.0 | −23.2 |
+
+Final defaults, which live in `Source/Parameters.h`:
+
+| Parameter | First | Final | Why |
+|---|---|---|---|
+| Decay (−60 dB point) | 230 ms | 280 ms | Kicker's Decay is the −60 dB time. The reference figure is the −40 dB time. |
+| Sweep | 30 st | 36 st | Brings the measured start pitch and sweep up to the reference |
+| Sweep Time (τ) | 40 ms | 25 ms | With 40 ms the tail was still about 5 Hz sharp at 80–150 ms. The reference kicks drop faster and then sit on the note. |
+| Click Level | 30 % | 50 % | |
+| Click Length | 4 ms | 8 ms | Together with the level change, moves the click from −33 to −23 dB |
+| Drive | 15 % | 30 % | Matches the reference RMS (dense, saturated body) |
+
+Unchanged: Tune 55 Hz, Shape 0 (sine), Click Tone 5 kHz, Tone 20 kHz, Level 0 dB, Vel Sens 70 %.
+
+Notes:
+
+- **Sweep Time** is the time constant τ of the pitch envelope, `f = Tune · 2^(Sweep/12 · e^(−t/τ))`. The pitch is within 10% of Tune after about `τ · ln(Sweep_oct / 0.1375)`, which is roughly 3–3.4 τ.
+- **Settle** comes out shorter than the reference median, and **Click** stays lower. Matching the click metric exactly would take either a much louder noise burst or hard clipping. The reference value also includes saturation harmonics of the body, so I left some headroom for the Drive and Click knobs instead.
+
 ## Per-file results
 
 | File | Len ms | Peak dB | RMS dB | Decay −40 ms | Tail f0 Hz | Start Hz | Sweep oct | Settle ms | Click dB |
