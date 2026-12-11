@@ -168,4 +168,16 @@ float KickVoice::shape (float x) const
 
     return x;
 }
+
+std::vector<float> renderKick (const KickParams& params, double sampleRate, int numSamples)
+{
+    KickVoice voice;
+    voice.prepare (sampleRate);
+    voice.setParams (params);
+    voice.trigger (127);
+
+    std::vector<float> out (static_cast<size_t> (std::max (numSamples, 0)));
+    voice.render (out.data(), static_cast<int> (out.size()));
+    return out;
+}
 }

@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "PluginEditor.h"
 
 KickerAudioProcessor::KickerAudioProcessor()
     : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
@@ -30,6 +31,13 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int numSamples = buffer.getNumSamples();
     int position = 0;
 
+    // The editor's Play pad sets this flag; the kick starts at the top of the block.
+    if (auditionRequested.exchange (false))
+    {
+        voice.trigger (127);
+        ++hitCount;
+    }
+
     // Render up to each note-on so triggers are sample-accurate. Every note plays the same kick.
     for (const auto metadata : midi)
     {
@@ -41,6 +49,7 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         voice.render (left + position, eventPosition - position);
         position = eventPosition;
         voice.trigger (message.getVelocity());
+        ++hitCount;
     }
 
     voice.render (left + position, numSamples - position);
@@ -51,8 +60,7 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
 juce::AudioProcessorEditor* KickerAudioProcessor::createEditor()
 {
-    // Generic sliders for testing in Live until the real UI (MTU-70) replaces it.
-    return new juce::GenericAudioProcessorEditor (*this);
+    return new KickerAudioProcessorEditor (*this);
 }
 
 void KickerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)

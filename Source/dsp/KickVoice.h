@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 #include "Parameters.h"
 
@@ -61,4 +62,7 @@ private:
     int tailFadeRemaining = 0;
     int tailFadeLength = 1;
 };
+
+// Renders one full-velocity kick offline, e.g. for drawing it. Allocates; not for the audio thread.
+std::vector<float> renderKick (const KickParams& params, double sampleRate, int numSamples);
 }

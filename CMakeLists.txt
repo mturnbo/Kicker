@@ -38,6 +38,10 @@ target_sources(Kicker
         Source/PluginParameters.cpp
         Source/Presets.cpp
         Source/dsp/KickVoice.cpp
+        Source/ui/KickerLookAndFeel.cpp
+        Source/ui/Knob.cpp
+        Source/ui/PlayPad.cpp
+        Source/ui/WaveformDisplay.cpp
 )
 
 target_include_directories(Kicker PRIVATE Source)

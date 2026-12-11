@@ -16,4 +16,6 @@ The build copies `Kicker.vst3` to `~/Library/Audio/Plug-Ins/VST3/`. A standalone
 
 To render one kick to a WAV file for listening or analysis: `build/KickerRender /tmp/kick.wav [decay=300 sweep=36 ...]`.
 
+A snapshot of the editor is in [docs/ui-snapshot.png](docs/ui-snapshot.png). To regenerate it at `/tmp/kicker_ui.png`, run `build/Tests/KickerTests "[snapshot]"`.
+
 Reference sound analysis: [docs/reference-kicks.md](docs/reference-kicks.md).

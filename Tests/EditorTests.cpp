@@ -1,0 +1,163 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <set>
+
+#include "PluginEditor.h"
+#include "PluginProcessor.h"
+
+namespace
+{
+using Catch::Matchers::WithinAbs;
+
+struct EditorFixture
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    std::unique_ptr<KickerAudioProcessorEditor> editor {
+        dynamic_cast<KickerAudioProcessorEditor*> (processor.createEditor())
+    };
+};
+}
+
+TEST_CASE ("Editor builds at its fixed size and tears down cleanly")
+{
+    EditorFixture f;
+    REQUIRE (f.editor != nullptr);
+    CHECK (f.editor->getWidth() == 760);
+    CHECK (f.editor->getHeight() == 584);
+    f.editor.reset();
+    CHECK (f.processor.getActiveEditor() == nullptr);
+}
+
+TEST_CASE ("Every parameter has exactly one knob attached to it")
+{
+    EditorFixture f;
+
+    std::set<juce::String> knobIds;
+    for (const auto& knob : f.editor->getKnobs())
+        knobIds.insert (knob->getParameterId());
+
+    std::set<juce::String> parameterIds;
+    for (auto* parameter : f.processor.getParameters())
+        parameterIds.insert (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
+
+    CHECK (f.editor->getKnobs().size() == 13);
+    CHECK (knobIds == parameterIds);
+}
+
+TEST_CASE ("Knobs move their parameter and reset to its default")
+{
+    EditorFixture f;
+
+    for (const auto& knob : f.editor->getKnobs())
+    {
+        auto* parameter = f.processor.state.getParameter (knob->getParameterId());
+        CAPTURE (knob->getParameterId());
+
+        const float target = parameter->convertFrom0to1 (0.75f);
+        knob->getSlider().setValue (target, juce::sendNotificationSync);
+        CHECK_THAT (f.processor.state.getRawParameterValue (knob->getParameterId())->load(),
+                    WithinAbs (target, std::abs (target) * 1.0e-3 + 1.0e-3));
+        CHECK (knob->getValueLabel().getText() == parameter->getCurrentValueAsText());
+
+        const auto defaultValue = parameter->convertFrom0to1 (parameter->getDefaultValue());
+        CHECK (knob->getSlider().isDoubleClickReturnEnabled());
+        CHECK_THAT (knob->getSlider().getDoubleClickReturnValue(), WithinAbs (defaultValue, 1.0e-3));
+    }
+}
+
+TEST_CASE ("Typing in a value label sets the parameter")
+{
+    EditorFixture f;
+
+    for (const auto& knob : f.editor->getKnobs())
+    {
+        if (knob->getParameterId() != kicker::paramIds::tune)
+            continue;
+
+        knob->getValueLabel().setText ("70 Hz", juce::sendNotificationSync);
+        CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (70.0, 0.01));
+        CHECK_THAT (knob->getSlider().getValue(), WithinAbs (70.0, 0.01));
+    }
+}
+
+TEST_CASE ("Preset buttons and menu change the preset")
+{
+    EditorFixture f;
+    auto& box = f.editor->getPresetBox();
+
+    CHECK (box.getNumItems() == 7);
+    CHECK (box.getText() == "Init");
+
+    f.editor->getNextButton().onClick();
+    CHECK (f.processor.presets.currentIndex() == 1);
+    CHECK (box.getText() == "808 Long");
+
+    f.editor->getPreviousButton().onClick();
+    f.editor->getPreviousButton().onClick();
+    CHECK (f.processor.presets.currentIndex() == 6);
+    CHECK (box.getText() == "Sub Boom");
+
+    box.setSelectedItemIndex (2, juce::sendNotificationSync);
+    CHECK (f.processor.presets.currentName() == "909 Punch");
+    CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (57.0, 1.0e-3));
+}
+
+TEST_CASE ("Waveform display renders 600 ms of the current kick")
+{
+    EditorFixture f;
+    auto& display = f.editor->getWaveformDisplay();
+
+    const auto& wave = display.getWaveform();
+    CHECK (wave.size() == static_cast<size_t> (kicker::ui::WaveformDisplay::renderSampleRate * 0.6));
+
+    float peak = 0.0f;
+    for (const float v : wave)
+        peak = std::max (peak, std::abs (v));
+    CHECK (peak > 0.5f);
+    CHECK (peak < 1.0f);
+
+    // A quieter Level shows up after a refresh.
+    f.processor.state.getParameter (kicker::paramIds::level)->setValueNotifyingHost (0.0f); // -24 dB
+    display.refreshNow();
+    float quietPeak = 0.0f;
+    for (const float v : display.getWaveform())
+        quietPeak = std::max (quietPeak, std::abs (v));
+    CHECK_THAT (20.0 * std::log10 (quietPeak / peak), WithinAbs (-24.0, 0.5));
+}
+
+TEST_CASE ("Play pad auditions a full-velocity kick")
+{
+    EditorFixture f;
+    f.processor.prepareToPlay (48000.0, 256);
+
+    const auto hitsBefore = f.processor.getHitCount();
+    f.editor->getPlayPad().onPlay();
+
+    juce::AudioBuffer<float> buffer (2, 256);
+    juce::MidiBuffer midi;
+    f.processor.processBlock (buffer, midi);
+
+    CHECK (f.processor.getHitCount() == hitsBefore + 1);
+    CHECK (buffer.getMagnitude (0, 0, 256) > 0.1f);
+
+    // The request is consumed: the next block doesn't retrigger.
+    f.processor.processBlock (buffer, midi);
+    CHECK (f.processor.getHitCount() == hitsBefore + 1);
+}
+
+// Run explicitly: KickerTests "[snapshot]"
+TEST_CASE ("Write an editor snapshot", "[.snapshot]")
+{
+    EditorFixture f;
+    const auto image = f.editor->createComponentSnapshot (f.editor->getLocalBounds(), true, 2.0f);
+    const juce::File file ("/tmp/kicker_ui.png");
+    file.deleteFile();
+    juce::FileOutputStream stream (file);
+    REQUIRE (stream.openedOk());
+    juce::PNGImageFormat png;
+    REQUIRE (png.writeImageToStream (image, stream));
+}
