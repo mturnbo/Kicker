@@ -30,6 +30,15 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id, c
     valueLabel.setColour (juce::Label::textColourId, colours::muted);
     valueLabel.setJustificationType (juce::Justification::centred);
     valueLabel.setEditable (false, true, false);
+    valueLabel.setBorderSize ({});
+    // The rounded box is drawn by Knob::paint, so the label and its editor stay transparent.
+    valueLabel.setColour (juce::Label::backgroundWhenEditingColourId, juce::Colours::transparentBlack);
+    valueLabel.setColour (juce::Label::outlineWhenEditingColourId, juce::Colours::transparentBlack);
+    valueLabel.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
+    valueLabel.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
+    valueLabel.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
+    valueLabel.onEditorShow = [this] { repaint(); };
+    valueLabel.onEditorHide = [this] { repaint(); };
     valueLabel.onTextChange = [this]
     {
         parameter.setValueNotifyingHost (parameter.getValueForText (valueLabel.getText()));
@@ -46,7 +55,19 @@ void Knob::resized()
     slider.setBounds (area.removeFromTop (sizes::knobDiameter).withSizeKeepingCentre (sizes::knobDiameter, sizes::knobDiameter));
     area.removeFromTop (4);
     nameLabel.setBounds (area.removeFromTop (16));
-    valueLabel.setBounds (area.removeFromTop (15));
+    area.removeFromTop (2);
+    valueLabel.setBounds (area.removeFromTop (sizes::valueFieldHeight)
+                              .withSizeKeepingCentre (juce::roundToInt (static_cast<float> (getWidth()) * sizes::valueFieldWidthRatio),
+                                                      sizes::valueFieldHeight));
+}
+
+void Knob::paint (juce::Graphics& g)
+{
+    const auto field = valueLabel.getBounds().toFloat().reduced (0.5f);
+    g.setColour (colours::background);
+    g.fillRoundedRectangle (field, sizes::valueFieldCorner);
+    g.setColour (valueLabel.isBeingEdited() ? colours::accent : colours::panelBorder);
+    g.drawRoundedRectangle (field, sizes::valueFieldCorner, 1.0f);
 }
 
 void Knob::updateValueText()

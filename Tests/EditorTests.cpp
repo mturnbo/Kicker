@@ -161,3 +161,22 @@ TEST_CASE ("Write an editor snapshot", "[.snapshot]")
     juce::PNGImageFormat png;
     REQUIRE (png.writeImageToStream (image, stream));
 }
+
+TEST_CASE ("Value fields fit their longest text")
+{
+    EditorFixture f;
+
+    for (const auto& knob : f.editor->getKnobs())
+    {
+        auto* parameter = f.processor.state.getParameter (knob->getParameterId());
+        auto& label = knob->getValueLabel();
+
+        for (const float normalised : { 0.0f, 0.5f, 1.0f, parameter->getDefaultValue() })
+        {
+            const auto text = parameter->getText (normalised, 32);
+            const float textWidth = juce::GlyphArrangement::getStringWidth (label.getFont(), text);
+            CAPTURE (knob->getParameterId(), text, textWidth, label.getWidth());
+            CHECK (textWidth <= static_cast<float> (label.getWidth() - 8)); // at least 4 px padding each side
+        }
+    }
+}

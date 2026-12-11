@@ -15,6 +15,7 @@ public:
     juce::Slider& getSlider() { return slider; }
     juce::Label& getValueLabel() { return valueLabel; }
 
+    void paint (juce::Graphics&) override;
     void resized() override;
 
 private:
