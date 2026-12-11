@@ -202,3 +202,50 @@ TEST_CASE ("All drive modes stay below 0 dBFS at full drive")
 
     REQUIRE (peakOf (out, 0, out.size()) < 1.0f);
 }
+
+TEST_CASE ("Changing Level mid-note is smoothed")
+{
+    constexpr double sampleRate = 48000.0;
+    kicker::KickParams params;
+    params.clickLevel = 0.0f;
+
+    kicker::KickVoice voice;
+    voice.prepare (sampleRate);
+    voice.setParams (params);
+    voice.trigger (127);
+    auto out = renderKick (voice, 0.1, sampleRate);
+    const size_t change = out.size();
+
+    params.levelDb = -24.0f;
+    voice.setParams (params);
+    const auto after = renderKick (voice, 0.02, sampleRate);
+    out.insert (out.end(), after.begin(), after.end());
+
+    // The fading level adds a little slope; an unsmoothed -24 dB step would jump ~40x the body's own slope.
+    const float before = maxJump (out, change - 200, change);
+    REQUIRE (maxJump (out, change, change + 20) <= 2.0f * before);
+}
+
+TEST_CASE ("Latched parameters apply from the next note")
+{
+    constexpr double sampleRate = 48000.0;
+    kicker::KickParams params;
+    kicker::KickVoice voice;
+    voice.prepare (sampleRate);
+    voice.setParams (params);
+    voice.trigger (127);
+    const auto first = renderKick (voice, 0.01, sampleRate);
+
+    params.tuneHz = 90.0f; // changed mid-note: the ringing hit keeps 55 Hz
+    voice.setParams (params);
+    auto rest = renderKick (voice, 0.3, sampleRate);
+    std::vector<float> held (first);
+    held.insert (held.end(), rest.begin(), rest.end());
+    REQUIRE_THAT (measureFrequency (held, static_cast<size_t> (0.2 * sampleRate), static_cast<size_t> (0.25 * sampleRate), sampleRate),
+                  Catch::Matchers::WithinAbs (55.0, 2.0));
+
+    voice.trigger (127);
+    const auto next = renderKick (voice, 0.3, sampleRate);
+    REQUIRE_THAT (measureFrequency (next, static_cast<size_t> (0.2 * sampleRate), static_cast<size_t> (0.25 * sampleRate), sampleRate),
+                  Catch::Matchers::WithinAbs (90.0, 2.0));
+}

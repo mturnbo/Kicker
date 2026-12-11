@@ -8,11 +8,18 @@ namespace kicker
 {
 // Monophonic kick. Any note-on retriggers the same sound; the note number is ignored.
 // On retrigger the ringing hit is moved to a tail slot and faded out over ~2 ms.
+//
+// Parameter changes:
+// - Latched at note-on: Tune, Shape, Decay, Sweep, Sweep Time, Click Level/Tone/Length, Vel Sens.
+//   These shape a single hit, so a change applies from the next note.
+// - Smoothed per sample (~10 ms): Drive, Tone, Level. These act on the output and can move mid-note
+//   without zipper noise.
+// - Drive Mode switches at the next block.
 class KickVoice
 {
 public:
     void prepare (double sampleRate);
-    void setParams (const KickParams& newParams) { params = newParams; }
+    void setParams (const KickParams& newParams);
     void trigger (int midiVelocity);
     void render (float* output, int numSamples);
     float renderSample();
@@ -23,6 +30,7 @@ private:
     struct Hit
     {
         bool active = false;
+        KickParams latched;
         double phase = 0.0;
         int64_t samples = 0;
         float velocityGain = 1.0f;
@@ -32,10 +40,21 @@ private:
         float toneState = 0.0f;  // one-pole low-pass state
     };
 
+    struct Smoothed
+    {
+        float drive = 0.0f;
+        float toneHz = 0.0f;
+        float levelGain = 0.0f;
+    };
+
     float renderHit (Hit& hit);
     float shape (float x) const;
 
     KickParams params;
+    Smoothed smoothed;
+    float levelGainTarget = 1.0f;
+    bool smoothedPrimed = false;
+    float smoothingCoeff = 1.0f;
     double sampleRate = 44100.0;
     Hit current;
     Hit tail;

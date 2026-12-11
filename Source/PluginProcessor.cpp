@@ -1,13 +1,15 @@
 #include "PluginProcessor.h"
-#include "PluginEditor.h"
 
 KickerAudioProcessor::KickerAudioProcessor()
-    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      state (*this, nullptr, "KickerState", kicker::createParameterLayout()),
+      parameters (state)
 {
 }
 
 void KickerAudioProcessor::prepareToPlay (double sampleRate, int)
 {
+    voice.setParams (parameters.read());
     voice.prepare (sampleRate);
 }
 
@@ -22,7 +24,7 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     juce::ScopedNoDenormals noDenormals;
 
     buffer.clear();
-    voice.setParams (params);
+    voice.setParams (parameters.read());
 
     float* left = buffer.getWritePointer (0);
     const int numSamples = buffer.getNumSamples();
@@ -49,7 +51,22 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 
 juce::AudioProcessorEditor* KickerAudioProcessor::createEditor()
 {
-    return new KickerAudioProcessorEditor (*this);
+    // Generic sliders for testing in Live until the real UI (MTU-70) replaces it.
+    return new juce::GenericAudioProcessorEditor (*this);
+}
+
+void KickerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    const auto copy = state.copyState();
+    if (const auto xml = copy.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void KickerAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    const auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml != nullptr && xml->hasTagName (state.state.getType()))
+        state.replaceState (juce::ValueTree::fromXml (*xml));
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
