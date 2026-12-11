@@ -9,6 +9,7 @@ FetchContent_MakeAvailable(Catch2)
 add_executable(KickerTests
     KickVoiceTests.cpp
     PluginParameterTests.cpp
+    PresetTests.cpp
 )
 
 # Link the plug-in's shared code (which already contains the compiled JUCE modules) and reuse its

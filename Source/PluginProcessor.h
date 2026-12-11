@@ -4,6 +4,7 @@
 
 #include "Parameters.h"
 #include "PluginParameters.h"
+#include "Presets.h"
 #include "dsp/KickVoice.h"
 
 class KickerAudioProcessor : public juce::AudioProcessor
@@ -25,16 +26,17 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    int getNumPrograms() override { return presets.numPresets(); }
+    int getCurrentProgram() override { return presets.currentIndex(); }
+    void setCurrentProgram (int index) override { presets.load (index); }
+    const juce::String getProgramName (int index) override { return presets.names()[index]; }
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     juce::AudioProcessorValueTreeState state;
+    kicker::PresetManager presets { state };
 
 private:
     kicker::ParameterReader parameters;
