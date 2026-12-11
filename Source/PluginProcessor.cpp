@@ -21,15 +21,30 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
 {
     juce::ScopedNoDenormals noDenormals;
 
-    // Every note-on triggers the same kick, regardless of pitch.
+    buffer.clear();
+    voice.setParams (params);
+
+    float* left = buffer.getWritePointer (0);
+    const int numSamples = buffer.getNumSamples();
+    int position = 0;
+
+    // Render up to each note-on so triggers are sample-accurate. Every note plays the same kick.
     for (const auto metadata : midi)
     {
         const auto message = metadata.getMessage();
-        if (message.isNoteOn())
-            voice.trigger (message.getFloatVelocity());
+        if (! message.isNoteOn())
+            continue;
+
+        const int eventPosition = juce::jlimit (position, numSamples, metadata.samplePosition);
+        voice.render (left + position, eventPosition - position);
+        position = eventPosition;
+        voice.trigger (message.getVelocity());
     }
 
-    buffer.clear();
+    voice.render (left + position, numSamples - position);
+
+    for (int channel = 1; channel < buffer.getNumChannels(); ++channel)
+        buffer.copyFrom (channel, 0, buffer, 0, 0, numSamples);
 }
 
 juce::AudioProcessorEditor* KickerAudioProcessor::createEditor()
