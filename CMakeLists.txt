@@ -36,6 +36,7 @@ target_sources(Kicker
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/PluginParameters.cpp
+        Source/Presets.cpp
         Source/dsp/KickVoice.cpp
 )
 

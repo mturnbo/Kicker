@@ -20,7 +20,7 @@ int main (int argc, char** argv)
     if (argc < 2)
     {
         std::fprintf (stderr, "usage: KickerRender <out.wav> [name=value ...]\n"
-                              "names: sr tune shape decay sweep sweeptime click clicktone clicklength drive tone level\n");
+                              "names: sr tune shape decay sweep sweeptime click clicktone clicklength drive drivemode(0-2) tone level\n");
         return 1;
     }
 
@@ -48,6 +48,7 @@ int main (int argc, char** argv)
         else if (name == "drive") params.drive = value;
         else if (name == "tone") params.toneHz = value;
         else if (name == "level") params.levelDb = value;
+        else if (name == "drivemode") params.driveMode = static_cast<kicker::DriveMode> (static_cast<int> (value));
         else std::fprintf (stderr, "unknown parameter: %s\n", name.c_str());
     }
 
