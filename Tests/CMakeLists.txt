@@ -8,11 +8,17 @@ FetchContent_MakeAvailable(Catch2)
 
 add_executable(KickerTests
     KickVoiceTests.cpp
-    ${PROJECT_SOURCE_DIR}/Source/dsp/KickVoice.cpp
+    PluginParameterTests.cpp
 )
 
-target_include_directories(KickerTests PRIVATE ${PROJECT_SOURCE_DIR}/Source)
-target_link_libraries(KickerTests PRIVATE Catch2::Catch2WithMain)
+# Link the plug-in's shared code (which already contains the compiled JUCE modules) and reuse its
+# include paths and defines, rather than linking the JUCE modules again.
+target_include_directories(KickerTests PRIVATE
+    ${PROJECT_SOURCE_DIR}/Source
+    $<TARGET_PROPERTY:Kicker,INCLUDE_DIRECTORIES>
+)
+target_compile_definitions(KickerTests PRIVATE $<TARGET_PROPERTY:Kicker,COMPILE_DEFINITIONS>)
+target_link_libraries(KickerTests PRIVATE Kicker Catch2::Catch2WithMain)
 
 include(${catch2_SOURCE_DIR}/extras/Catch.cmake)
 catch_discover_tests(KickerTests)
