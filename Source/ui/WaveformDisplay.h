@@ -20,7 +20,11 @@ public:
     explicit WaveformDisplay (std::function<KickParams()> readParams);
 
     const std::vector<float>& getWaveform() const { return waveform; }
+    int getRenderCount() const { return renderCount; }
     void refreshNow();
+
+    // Called by the timer; public so tests can drive time.
+    void update (double nowMs);
     void flashPlayhead();
 
     void paint (juce::Graphics&) override;
@@ -30,9 +34,8 @@ private:
 
     std::function<KickParams()> readParams;
     KickParams shownParams;
-    KickParams pendingParams;
-    bool pending = false;
-    double pendingSince = 0.0;
+    double lastRenderMs = -1.0e9;
+    int renderCount = 0;
     double playheadStart = -1.0;
     std::vector<float> waveform;
 };

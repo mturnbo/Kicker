@@ -58,6 +58,22 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         buffer.copyFrom (channel, 0, buffer, 0, 0, numSamples);
 }
 
+void KickerAudioProcessor::loadPreset (int index)
+{
+    presets.load (index);
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
+}
+
+void KickerAudioProcessor::nextPreset()
+{
+    loadPreset ((presets.currentIndex() + 1) % presets.numPresets());
+}
+
+void KickerAudioProcessor::previousPreset()
+{
+    loadPreset ((presets.currentIndex() + presets.numPresets() - 1) % presets.numPresets());
+}
+
 juce::AudioProcessorEditor* KickerAudioProcessor::createEditor()
 {
     return new KickerAudioProcessorEditor (*this);

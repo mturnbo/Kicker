@@ -35,7 +35,10 @@ public:
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
-    // Message-thread helpers for the editor.
+    // Message-thread helpers for the editor. Preset changes also tell the host the program changed.
+    void loadPreset (int index);
+    void nextPreset();
+    void previousPreset();
     void requestAudition() { auditionRequested.store (true); }
     uint32_t getHitCount() const { return hitCount.load(); }
     kicker::KickParams currentParams() const { return parameters.read(); }

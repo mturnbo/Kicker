@@ -180,3 +180,100 @@ TEST_CASE ("Value fields fit their longest text")
         }
     }
 }
+
+TEST_CASE ("Plug-in view accepts keyboard focus so value fields can be typed into")
+{
+    // EDITOR_WANTS_KEYBOARD_FOCUS in CMake; without it the macOS VST3 view refuses first responder.
+    STATIC_REQUIRE (JucePlugin_EditorRequiresKeyboardFocus == 1);
+
+    EditorFixture f;
+    CHECK_FALSE (f.editor->getWantsKeyboardFocus());
+    CHECK_FALSE (f.editor->getNextButton().getWantsKeyboardFocus());
+    CHECK_FALSE (f.editor->getPreviousButton().getWantsKeyboardFocus());
+    CHECK_FALSE (f.editor->getPresetBox().getWantsKeyboardFocus());
+    for (const auto& knob : f.editor->getKnobs())
+        CHECK_FALSE (knob->getSlider().getWantsKeyboardFocus());
+}
+
+TEST_CASE ("Typed values are sent inside a complete edit gesture")
+{
+    EditorFixture f;
+
+    struct GestureLog : juce::AudioProcessorParameter::Listener
+    {
+        std::vector<juce::String> events;
+        void parameterValueChanged (int, float) override { events.push_back ("value"); }
+        void parameterGestureChanged (int, bool starting) override { events.push_back (starting ? "begin" : "end"); }
+    } log;
+
+    auto* tune = f.processor.state.getParameter (kicker::paramIds::tune);
+    tune->addListener (&log);
+
+    for (const auto& knob : f.editor->getKnobs())
+        if (knob->getParameterId() == kicker::paramIds::tune)
+            knob->getValueLabel().setText ("70 Hz", juce::sendNotificationSync);
+
+    tune->removeListener (&log);
+
+    REQUIRE (log.events.size() >= 3);
+    CHECK (log.events.front() == "begin");
+    CHECK (log.events.back() == "end");
+    CHECK (std::find (log.events.begin(), log.events.end(), "value") != log.events.end());
+}
+
+TEST_CASE ("Editor preset changes tell the host the program changed")
+{
+    EditorFixture f;
+
+    struct ProgramLog : juce::AudioProcessorListener
+    {
+        int programChanges = 0;
+        void audioProcessorParameterChanged (juce::AudioProcessor*, int, float) override {}
+        void audioProcessorChanged (juce::AudioProcessor*, const ChangeDetails& details) override
+        {
+            if (details.programChanged)
+                ++programChanges;
+        }
+    } log;
+
+    f.processor.addListener (&log);
+
+    f.editor->getNextButton().onClick();
+    CHECK (log.programChanges == 1);
+    CHECK (f.processor.getCurrentProgram() == 1);
+
+    f.editor->getPreviousButton().onClick();
+    CHECK (log.programChanges == 2);
+    CHECK (f.processor.getCurrentProgram() == 0);
+
+    f.editor->getPresetBox().setSelectedItemIndex (5, juce::sendNotificationSync);
+    CHECK (log.programChanges == 3);
+    CHECK (f.processor.getCurrentProgram() == 5);
+
+    f.processor.removeListener (&log);
+}
+
+TEST_CASE ("Waveform keeps updating during a continuous parameter ramp")
+{
+    EditorFixture f;
+    auto& display = f.editor->getWaveformDisplay();
+    auto* decay = f.processor.state.getParameter (kicker::paramIds::decay);
+
+    // A 500 ms ramp with a new value every 10 ms, much faster than the render interval.
+    const double start = juce::Time::getMillisecondCounterHiRes() + 1000.0;
+    const int rendersBefore = display.getRenderCount();
+    for (int step = 0; step <= 50; ++step)
+    {
+        decay->setValueNotifyingHost (static_cast<float> (step) / 50.0f);
+        display.update (start + step * 10.0);
+    }
+    const int rendersDuringRamp = display.getRenderCount() - rendersBefore;
+    CHECK (rendersDuringRamp >= 8);  // ~every 50 ms, not just once at the end
+    CHECK (rendersDuringRamp <= 12); // but bounded
+
+    // Once the ramp stops, one more update shows the final value.
+    display.update (start + 600.0);
+    const int afterStop = display.getRenderCount();
+    display.update (start + 700.0);
+    CHECK (display.getRenderCount() == afterStop); // nothing left to redraw
+}

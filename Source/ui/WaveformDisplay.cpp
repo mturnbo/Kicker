@@ -9,7 +9,7 @@ namespace kicker::ui
 {
 namespace
 {
-constexpr double debounceMs = 50.0;
+constexpr double minRenderIntervalMs = 50.0; // at most ~20 redraws a second
 constexpr double playheadMs = 600.0;
 constexpr float maxSweepOctaves = 4.0f; // the Sweep parameter's 48 st maximum
 
@@ -36,7 +36,8 @@ WaveformDisplay::WaveformDisplay (std::function<KickParams()> paramsSource)
 void WaveformDisplay::refreshNow()
 {
     shownParams = readParams();
-    pending = false;
+    lastRenderMs = juce::Time::getMillisecondCounterHiRes();
+    ++renderCount;
     waveform = renderKick (shownParams, renderSampleRate, static_cast<int> (renderSampleRate * lengthSeconds));
     repaint();
 }
@@ -48,19 +49,16 @@ void WaveformDisplay::flashPlayhead()
 
 void WaveformDisplay::timerCallback()
 {
-    const double now = juce::Time::getMillisecondCounterHiRes();
-    const auto latest = readParams();
+    update (juce::Time::getMillisecondCounterHiRes());
+}
 
-    // Wait until the settings stop moving for a moment before re-rendering.
-    if (! sameParams (latest, pending ? pendingParams : shownParams))
-    {
-        pendingParams = latest;
-        pending = true;
-        pendingSince = now;
-    }
-    else if (pending && now - pendingSince >= debounceMs)
+void WaveformDisplay::update (double now)
+{
+    // Throttle rather than debounce, so the preview keeps moving during a knob drag or automation ramp.
+    if (now - lastRenderMs >= minRenderIntervalMs && ! sameParams (readParams(), shownParams))
     {
         refreshNow();
+        lastRenderMs = now;
     }
 
     if (playheadStart >= 0.0)

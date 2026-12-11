@@ -16,6 +16,7 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id, c
     slider.setVelocityModeParameters (0.35, 1, 0.0, true, juce::ModifierKeys::shiftModifier);
     slider.setDoubleClickReturnValue (true, parameter.convertFrom0to1 (parameter.getDefaultValue()));
     slider.setPopupMenuEnabled (false);
+    slider.setWantsKeyboardFocus (false);
     slider.setTitle (displayName);
     slider.onValueChange = [this] { updateValueText(); };
     addAndMakeVisible (slider);
@@ -38,10 +39,19 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id, c
     valueLabel.setColour (juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
     valueLabel.setColour (juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
     valueLabel.onEditorShow = [this] { repaint(); };
-    valueLabel.onEditorHide = [this] { repaint(); };
+    valueLabel.onEditorHide = [this]
+    {
+        repaint();
+        // Hand keys back to the host (e.g. Live's computer MIDI keyboard) once typing is done.
+        if (auto* top = getTopLevelComponent())
+            top->unfocusAllComponents();
+    };
     valueLabel.onTextChange = [this]
     {
+        // A complete gesture, so hosts record the typed value into automation.
+        parameter.beginChangeGesture();
         parameter.setValueNotifyingHost (parameter.getValueForText (valueLabel.getText()));
+        parameter.endChangeGesture();
         updateValueText();
     };
     addAndMakeVisible (valueLabel);

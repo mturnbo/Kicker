@@ -23,10 +23,16 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
 {
     setLookAndFeel (&lookAndFeel);
 
+    // Only the value fields take keyboard focus, and only while typing; everything else leaves keys to the host.
+    setWantsKeyboardFocus (false);
+    previousButton.setWantsKeyboardFocus (false);
+    nextButton.setWantsKeyboardFocus (false);
+    presetBox.setWantsKeyboardFocus (false);
+
     previousButton.setTooltip ("Previous preset");
     nextButton.setTooltip ("Next preset");
-    previousButton.onClick = [this] { kickerProcessor.presets.previous(); syncPresetBox(); };
-    nextButton.onClick = [this] { kickerProcessor.presets.next(); syncPresetBox(); };
+    previousButton.onClick = [this] { kickerProcessor.previousPreset(); syncPresetBox(); };
+    nextButton.onClick = [this] { kickerProcessor.nextPreset(); syncPresetBox(); };
     addAndMakeVisible (previousButton);
     addAndMakeVisible (nextButton);
 
@@ -36,7 +42,7 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     {
         const int selected = presetBox.getSelectedItemIndex();
         if (selected >= 0 && selected != kickerProcessor.presets.currentIndex())
-            kickerProcessor.presets.load (selected);
+            kickerProcessor.loadPreset (selected);
     };
     addAndMakeVisible (presetBox);
     syncPresetBox();
