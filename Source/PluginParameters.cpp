@@ -16,7 +16,7 @@ juce::NormalisableRange<float> skewedRange (float min, float max, float centre, 
 juce::String hzToText (float hz, int)
 {
     if (hz >= 1000.0f)
-        return juce::String (hz / 1000.0f, 2) + " kHz";
+        return juce::String (hz / 1000.0f, hz >= 10000.0f ? 1 : 2) + " kHz";
     return juce::String (hz, 1) + " Hz";
 }
 

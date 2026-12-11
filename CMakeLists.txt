@@ -23,7 +23,7 @@ juce_add_plugin(Kicker
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
     IS_MIDI_EFFECT FALSE
-    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS TRUE
     PLUGIN_MANUFACTURER_CODE Mtrn
     PLUGIN_CODE Kckr
     VST3_CATEGORIES Instrument Drum
@@ -38,6 +38,10 @@ target_sources(Kicker
         Source/PluginParameters.cpp
         Source/Presets.cpp
         Source/dsp/KickVoice.cpp
+        Source/ui/KickerLookAndFeel.cpp
+        Source/ui/Knob.cpp
+        Source/ui/PlayPad.cpp
+        Source/ui/WaveformDisplay.cpp
 )
 
 target_include_directories(Kicker PRIVATE Source)
