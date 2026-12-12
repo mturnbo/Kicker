@@ -33,6 +33,11 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+juce_add_binary_data(KickerBinaryData
+    SOURCES
+        Resources/Fonts/RacingSansOne-Regular.ttf
+)
+
 juce_add_plugin(Kicker
     PRODUCT_NAME "Kicker"
     VERSION ${PROJECT_VERSION}
@@ -74,6 +79,7 @@ target_compile_definitions(Kicker
 
 target_link_libraries(Kicker
     PRIVATE
+        KickerBinaryData
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC
