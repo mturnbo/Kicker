@@ -1,5 +1,7 @@
 # Kicker
 
+[![CI](https://github.com/mturnbo/Kicker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mturnbo/Kicker/actions/workflows/ci.yml)
+
 Kicker is a kick drum synthesizer VST3 instrument for MacOS, built with JUCE. It builds kicks from scratch (oscillator, pitch envelope, amp envelope, click/transient, drive) and plays them from MIDI. Every MIDI note plays the same kick.
 
 ![Kicker plugin window](docs/ui-snapshot.png)
