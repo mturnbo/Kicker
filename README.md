@@ -6,6 +6,8 @@ Kicker is a kick drum synthesizer VST3 instrument for MacOS, built with JUCE. It
 
 _The Kicker window: preset selector, waveform with pitch sweep, knob panels and the Play pad._
 
+Current version: **0.9.0**. See [CHANGELOG.md](CHANGELOG.md).
+
 ## Build
 
 Requires Xcode and CMake (`brew install cmake`). JUCE 8 and Catch2 are fetched automatically on first configure.
@@ -23,3 +25,18 @@ To render one kick to a WAV file for listening or analysis: `build/KickerRender 
 To regenerate the UI snapshot at `/tmp/kicker_ui.png` (2x scale), run `build/Tests/KickerTests "[snapshot]"`, then copy it to `docs/ui-snapshot.png`.
 
 Reference sound analysis: [docs/reference-kicks.md](docs/reference-kicks.md).
+
+## Versioning
+
+Kicker uses [Semantic Versioning](https://semver.org). The version lives in the `VERSION` file, and the build reads it from there for the plug-in bundle and the version shown in the header.
+
+To release:
+1. Update `VERSION`.
+2. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new version heading.
+3. Update the version in this README.
+4. After the change is merged, tag main with `vX.Y.Z`.
+
+Version numbers mean:
+- MAJOR: changes that break saved sets or presets (for example, renamed parameter IDs)
+- MINOR: new features
+- PATCH: fixes

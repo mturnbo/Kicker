@@ -1,6 +1,23 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Kicker VERSION 0.1.0 LANGUAGES C CXX)
+# VERSION is the single source of truth for the version (Semantic Versioning).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" KICKER_VERSION LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION")
+
+project(Kicker VERSION ${KICKER_VERSION} LANGUAGES C CXX)
+
+# Short commit hash, read at configure time; "unknown" outside a git checkout.
+execute_process(
+    COMMAND git rev-parse --short HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT_VARIABLE KICKER_GIT_COMMIT
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET
+    RESULT_VARIABLE gitResult
+)
+if(NOT gitResult EQUAL 0 OR KICKER_GIT_COMMIT STREQUAL "")
+    set(KICKER_GIT_COMMIT "unknown")
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -18,6 +35,7 @@ FetchContent_MakeAvailable(JUCE)
 
 juce_add_plugin(Kicker
     PRODUCT_NAME "Kicker"
+    VERSION ${PROJECT_VERSION}
     COMPANY_NAME "mturnbo"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
@@ -51,6 +69,7 @@ target_compile_definitions(Kicker
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
+        KICKER_GIT_COMMIT="${KICKER_GIT_COMMIT}"
 )
 
 target_link_libraries(Kicker
