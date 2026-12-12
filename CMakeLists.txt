@@ -33,6 +33,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+# CI turns this off: runners don't need the plug-in installed into ~/Library.
+option(KICKER_COPY_PLUGIN "Copy the built plug-in into the user's plug-in folder" ON)
+
 juce_add_binary_data(KickerBinaryData
     SOURCES
         Resources/Fonts/RacingSansOne-Regular.ttf
@@ -51,7 +54,7 @@ juce_add_plugin(Kicker
     PLUGIN_CODE Kckr
     VST3_CATEGORIES Instrument Drum
     FORMATS VST3 Standalone
-    COPY_PLUGIN_AFTER_BUILD TRUE
+    COPY_PLUGIN_AFTER_BUILD ${KICKER_COPY_PLUGIN}
 )
 
 target_sources(Kicker

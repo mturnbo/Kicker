@@ -1,0 +1,74 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PLUGINVAL_VERSION: v1.0.4
+
+jobs:
+  build-test-validate:
+    name: Build, test and validate (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache FetchContent downloads (JUCE, Catch2)
+        uses: actions/cache@v4
+        with:
+          path: .deps
+          key: fetchcontent-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt') }}
+
+      - name: Configure
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps"
+          -DKICKER_COPY_PLUGIN=OFF
+
+      - name: Build
+        run: cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+
+      - name: Test
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Download pluginval
+        run: |
+          curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_macOS.zip"
+          unzip -q pluginval.zip -d pluginval
+
+      - name: Validate VST3 with pluginval (strictness 5)
+        run: >
+          pluginval/pluginval.app/Contents/MacOS/pluginval
+          --strictness-level 5
+          --validate-in-process
+          --output-dir pluginval-logs
+          --validate build/Kicker_artefacts/Release/VST3/Kicker.vst3
+
+      - name: Zip VST3
+        run: ditto -c -k --keepParent build/Kicker_artefacts/Release/VST3/Kicker.vst3 Kicker.vst3.zip
+
+      - name: Upload VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kicker-vst3-${{ github.sha }}
+          path: Kicker.vst3.zip
+          retention-days: 7
+
+      - name: Upload pluginval logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pluginval-logs-${{ github.sha }}
+          path: pluginval-logs
+          if-no-files-found: ignore
+          retention-days: 7
