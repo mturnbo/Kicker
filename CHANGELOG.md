@@ -5,6 +5,7 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Added
+- Spectrum display next to the waveform. It shows the rendered kick on a 20 Hz–20 kHz log axis, with the fundamental marked and shown as Hz and note name (MTU-76).
 - Audio Unit (AU) build, an instrument (`aumu Kckr Mtrn`) installed to `~/Library/Audio/Plug-Ins/Components`, validated with `auval` and pluginval in CI.
 
 ## [0.9.0] - 2026-12-12

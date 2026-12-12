@@ -39,6 +39,8 @@ void WaveformDisplay::refreshNow()
     lastRenderMs = juce::Time::getMillisecondCounterHiRes();
     ++renderCount;
     waveform = renderKick (shownParams, renderSampleRate, static_cast<int> (renderSampleRate * lengthSeconds));
+    if (onRendered)
+        onRendered (waveform, renderSampleRate, shownParams);
     repaint();
 }
 
@@ -71,11 +73,8 @@ void WaveformDisplay::update (double now)
 
 void WaveformDisplay::paint (juce::Graphics& g)
 {
+    // The editor draws the panel behind this display and the spectrum display.
     const auto bounds = getLocalBounds().toFloat();
-    g.setColour (colours::panel.interpolatedWith (colours::accent, 0.04f));
-    g.fillRoundedRectangle (bounds, sizes::panelCorner);
-    g.setColour (colours::panelBorder);
-    g.drawRoundedRectangle (bounds.reduced (0.5f), sizes::panelCorner, 1.0f);
 
     auto header = bounds.reduced (12.0f, 8.0f).withHeight (14.0f);
     g.setColour (colours::muted);

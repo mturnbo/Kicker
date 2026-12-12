@@ -8,6 +8,7 @@
 #include "ui/KickerLookAndFeel.h"
 #include "ui/Knob.h"
 #include "ui/PlayPad.h"
+#include "ui/SpectrumDisplay.h"
 #include "ui/WaveformDisplay.h"
 
 class KickerAudioProcessor;
@@ -30,6 +31,7 @@ public:
     juce::TextButton& getNextButton() { return nextButton; }
     juce::ComboBox& getPresetBox() { return presetBox; }
     kicker::ui::WaveformDisplay& getWaveformDisplay() { return waveform; }
+    kicker::ui::SpectrumDisplay& getSpectrumDisplay() { return spectrum; }
     kicker::ui::PlayPad& getPlayPad() { return playPad; }
 
 private:
@@ -51,6 +53,7 @@ private:
     juce::TextButton nextButton { ">" };
     juce::ComboBox presetBox;
     kicker::ui::WaveformDisplay waveform;
+    kicker::ui::SpectrumDisplay spectrum;
     kicker::ui::PlayPad playPad;
     std::vector<std::unique_ptr<kicker::ui::Knob>> knobs;
     std::vector<Section> sections;

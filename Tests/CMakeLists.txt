@@ -13,6 +13,7 @@ add_executable(KickerTests
     EditorTests.cpp
     VersionTests.cpp
     AudioUnitBundleTests.cpp
+    SpectrumTests.cpp
 )
 
 # The AU bundle test reads the built component's Info.plist, so build the AU first.
