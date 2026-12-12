@@ -4,6 +4,9 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+- Audio Unit (AU) build, an instrument (`aumu Kckr Mtrn`) installed to `~/Library/Audio/Plug-Ins/Components`, validated with `auval` and pluginval in CI.
+
 ## [0.9.0] - 2026-12-12
 
 All of v1's features are built. 1.0.0 will follow once the sound has been tuned in Ableton (MTU-71).

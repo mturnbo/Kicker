@@ -53,7 +53,8 @@ juce_add_plugin(Kicker
     PLUGIN_MANUFACTURER_CODE Mtrn
     PLUGIN_CODE Kckr
     VST3_CATEGORIES Instrument Drum
-    FORMATS VST3 Standalone
+    AU_MAIN_TYPE kAudioUnitType_MusicDevice
+    FORMATS VST3 AU Standalone
     COPY_PLUGIN_AFTER_BUILD ${KICKER_COPY_PLUGIN}
 )
 
