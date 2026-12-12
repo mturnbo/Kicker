@@ -92,7 +92,7 @@ void KickerAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (kicker::ui::font (12.0f));
     const juce::String version ("v" JucePlugin_VersionString);
     const int versionWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), version)) + 2;
-    g.drawText ("Kick drum synth", juce::Rectangle<int> (444, 0, 300 - versionWidth - 10, headerHeight), juce::Justification::centredRight);
+    g.drawText ("Kick Drum Synth", juce::Rectangle<int> (444, 0, 300 - versionWidth - 10, headerHeight), juce::Justification::centredRight);
     g.setColour (colours::muted.withAlpha (0.6f));
     g.drawText (version, juce::Rectangle<int> (744 - versionWidth, 0, versionWidth, headerHeight), juce::Justification::centredRight);
     g.setColour (colours::divider);
