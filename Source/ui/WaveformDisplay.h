@@ -14,7 +14,7 @@ namespace kicker::ui
 class WaveformDisplay : public juce::Component, private juce::Timer
 {
 public:
-    static constexpr double renderSampleRate = 24000.0;
+    static constexpr double renderSampleRate = 48000.0; // full audio band, for the spectrum display
     static constexpr double lengthSeconds = 0.6;
 
     explicit WaveformDisplay (std::function<KickParams()> readParams);
@@ -26,6 +26,9 @@ public:
     // Called by the timer; public so tests can drive time.
     void update (double nowMs);
     void flashPlayhead();
+
+    // Called after every render with the new waveform, so the spectrum display can reuse it.
+    std::function<void (const std::vector<float>&, double sampleRate, const KickParams&)> onRendered;
 
     void paint (juce::Graphics&) override;
 

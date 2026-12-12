@@ -68,6 +68,8 @@ target_sources(Kicker
         Source/ui/KickerLookAndFeel.cpp
         Source/ui/Knob.cpp
         Source/ui/PlayPad.cpp
+        Source/ui/Spectrum.cpp
+        Source/ui/SpectrumDisplay.cpp
         Source/ui/WaveformDisplay.cpp
 )
 

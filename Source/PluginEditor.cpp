@@ -8,7 +8,10 @@ namespace colours = kicker::ui::colours;
 
 // Layout, in plug-in pixels. Both knob rows end at the display's right edge (x 744).
 constexpr int headerHeight = 52;
+// The display panel holds the waveform on the left and the spectrum on the right; the divider lines up
+// with the gap before the Click panel and the Play pad.
 const juce::Rectangle<int> displayBounds { 16, 68, 728, 144 };
+constexpr int displayDividerX = 475;
 const juce::Rectangle<int> presetBoxBounds { 256, 12, 200, 28 };
 constexpr int rowHeight = 124;
 constexpr int row1 = 228;
@@ -48,6 +51,12 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     syncPresetBox();
 
     addAndMakeVisible (waveform);
+    waveform.onRendered = [this] (const std::vector<float>& signal, double sampleRate, const kicker::KickParams& params)
+    {
+        spectrum.setSignal (signal, sampleRate, params);
+    };
+    spectrum.setSignal (waveform.getWaveform(), kicker::ui::WaveformDisplay::renderSampleRate, p.currentParams());
+    addAndMakeVisible (spectrum);
 
     sections.push_back ({ "Body", { 16, row1, 261, rowHeight },
                           { addKnob (ids::tune, "Tune"), addKnob (ids::shape, "Shape"), addKnob (ids::decay, "Decay") } });
@@ -98,6 +107,15 @@ void KickerAudioProcessorEditor::paint (juce::Graphics& g)
     g.setColour (colours::divider);
     g.fillRect (0, headerHeight, getWidth(), 1);
 
+    // Display panel, shared by the waveform and the spectrum.
+    const auto display = displayBounds.toFloat();
+    g.setColour (colours::panel.interpolatedWith (colours::accent, 0.04f));
+    g.fillRoundedRectangle (display, kicker::ui::sizes::panelCorner);
+    g.setColour (colours::panelBorder);
+    g.drawRoundedRectangle (display.reduced (0.5f), kicker::ui::sizes::panelCorner, 1.0f);
+    g.setColour (colours::divider);
+    g.fillRect (displayDividerX, displayBounds.getY() + 10, 1, displayBounds.getHeight() - 20);
+
     for (const auto& section : sections)
         kicker::ui::drawPanel (g, section.bounds.toFloat(), section.title);
 
@@ -116,7 +134,8 @@ void KickerAudioProcessorEditor::resized()
     presetBox.setBounds (presetBoxBounds);
     previousButton.setBounds (presetBoxBounds.getX() - 36, presetBoxBounds.getY(), 28, presetBoxBounds.getHeight());
     nextButton.setBounds (presetBoxBounds.getRight() + 8, presetBoxBounds.getY(), 28, presetBoxBounds.getHeight());
-    waveform.setBounds (displayBounds);
+    waveform.setBounds (displayBounds.withRight (displayDividerX));
+    spectrum.setBounds (displayBounds.withLeft (displayDividerX + 1));
 
     for (const auto& section : sections)
     {
