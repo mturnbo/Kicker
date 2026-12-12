@@ -1,10 +1,24 @@
 #include "ui/KickerLookAndFeel.h"
 
+#include "BinaryData.h"
+
 namespace kicker::ui
 {
 juce::Font font (float height, bool bold)
 {
     return juce::Font (juce::FontOptions (height, bold ? juce::Font::bold : juce::Font::plain));
+}
+
+juce::Typeface::Ptr wordmarkTypeface()
+{
+    static const auto typeface = juce::Typeface::createSystemTypefaceFor (BinaryData::RacingSansOneRegular_ttf,
+                                                                          BinaryData::RacingSansOneRegular_ttfSize);
+    return typeface;
+}
+
+juce::Font wordmarkFont()
+{
+    return juce::Font (juce::FontOptions (wordmarkTypeface()).withHeight (sizes::wordmarkHeight));
 }
 
 void drawPanel (juce::Graphics& g, juce::Rectangle<float> bounds, const juce::String& title)

@@ -277,3 +277,12 @@ TEST_CASE ("Waveform keeps updating during a continuous parameter ramp")
     display.update (start + 700.0);
     CHECK (display.getRenderCount() == afterStop); // nothing left to redraw
 }
+
+TEST_CASE ("Wordmark typeface is embedded and loads")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    const auto typeface = kicker::ui::wordmarkTypeface();
+    REQUIRE (typeface != nullptr);
+    CHECK (typeface->getName().contains ("Racing Sans"));
+    CHECK (kicker::ui::wordmarkFont().getTypefacePtr() == typeface);
+}

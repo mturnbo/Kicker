@@ -86,7 +86,7 @@ void KickerAudioProcessorEditor::paint (juce::Graphics& g)
 
     // Header
     g.setColour (colours::text);
-    g.setFont (kicker::ui::font (kicker::ui::sizes::wordmarkFont, true).withExtraKerningFactor (0.12f));
+    g.setFont (kicker::ui::wordmarkFont());
     g.drawText ("KICKER", juce::Rectangle<int> (16, 0, 200, headerHeight), juce::Justification::centredLeft);
     g.setColour (colours::muted);
     g.setFont (kicker::ui::font (12.0f));
