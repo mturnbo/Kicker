@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes to Kicker are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.9.0] - 2026-12-12
+
+All of v1's features are built. 1.0.0 will follow once the sound has been tuned in Ableton (MTU-71).
+
+### Added
+- JUCE 8 CMake project producing a VST3 and a standalone app, with Catch2 tests and pluginval checks. Includes an analysis of the 50 reference kicks in `docs/reference-kicks.md` (#1).
+- Kick sound engine:
+  - sine-to-triangle body with an exponential pitch sweep and an exponential amp decay
+  - seeded noise click
+  - soft, hard and fold drive
+  - tone filter, level and velocity sensitivity
+  - sample-accurate MIDI handling and a click-free retrigger
+  - `KickerRender` CLI (#2)
+- 13 automatable host parameters with readable value text. Settings are saved and restored with the host session. Output parameters are smoothed (MTU-68, #3).
+- Seven factory presets: Init, 808 Long, 909 Punch, Techno Rumble, Hard Clip, Short Tight and Sub Boom. They're exposed as host programs and saved with the session (MTU-69, #4).
+- Plug-in UI (MTU-70, #5):
+  - preset selector
+  - waveform and pitch-sweep display
+  - knob panels with typed value fields
+  - Play pad for auditioning
+  - keyboard focus only while typing, program-change notification, edit gestures for typed values, and a throttled waveform refresh
+- UI snapshot in the README (#6).
+- Semantic versioning. The `VERSION` file is the single source of truth, the version is shown in the plug-in header, and the build records the git commit (MTU-72).
+
+[Unreleased]: https://github.com/mturnbo/Kicker/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/mturnbo/Kicker/releases/tag/v0.9.0
