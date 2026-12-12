@@ -42,3 +42,11 @@ Version numbers mean:
 - MAJOR: changes that break saved sets or presets (for example, renamed parameter IDs)
 - MINOR: new features
 - PATCH: fixes
+
+## License
+
+Kicker's own source code is released under the [MIT License](LICENSE).
+
+Built plug-ins also contain the JUCE framework. JUCE is fetched at build time and isn't part of this repository. It's dual-licensed under the [AGPLv3](https://www.gnu.org/licenses/agpl-3.0.en.html) or the commercial [JUCE 8 licence](https://juce.com/legal/juce-8-licence/), so a distributed binary has to satisfy one of those two.
+
+The bundled Racing Sans One font is under the [SIL Open Font License 1.1](Resources/Fonts/OFL.txt).
