@@ -70,7 +70,7 @@ TEST_CASE ("Each preset sets exactly its values and defaults elsewhere")
     const auto& presets = kicker::factoryPresets();
 
     // Load in reverse so every preset starts from a different, non-default state.
-    for (int index = processor.presets.numPresets() - 1; index >= 0; --index)
+    for (int index = processor.presets.numFactoryPresets() - 1; index >= 0; --index)
     {
         const auto& preset = presets[static_cast<size_t> (index)];
         CAPTURE (preset.name);
@@ -115,7 +115,9 @@ TEST_CASE ("Next and previous wrap around")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     KickerAudioProcessor processor;
+    testing::TemporaryPresetFolder folder;
     auto& presets = processor.presets;
+    presets.setUserDirectory (folder.directory);
 
     presets.previous();
     CHECK (presets.currentIndex() == presets.numPresets() - 1);
@@ -154,7 +156,7 @@ TEST_CASE ("Every preset peaks below 0 dBFS and is loudness-matched to Init")
     KickerAudioProcessor init;
     const auto reference = measure (testing::renderNote (init, sampleRate, 1.5), sampleRate);
 
-    for (int index = 0; index < init.presets.numPresets(); ++index)
+    for (int index = 0; index < init.presets.numFactoryPresets(); ++index)
     {
         KickerAudioProcessor processor;
         processor.setCurrentProgram (index);

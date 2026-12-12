@@ -5,6 +5,7 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Added
+- User presets: Save As, Rename and Delete from the preset menu. Presets are stored one file each in `~/Library/Audio/Presets/mturnbo/Kicker`. The preset name shows a `*` when the sound differs from the saved preset (MTU-77).
 - Spectrum display next to the waveform. It shows the rendered kick on a 20 Hz–20 kHz log axis, with the fundamental marked and shown as Hz and note name (MTU-76).
 - Audio Unit (AU) build, an instrument (`aumu Kckr Mtrn`) installed to `~/Library/Audio/Plug-Ins/Components`, validated with `auval` and pluginval in CI.
 
@@ -13,6 +14,7 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 All of v1's features are built. 1.0.0 will follow once the sound has been tuned in Ableton (MTU-71).
 
 ### Added
+- User presets: Save As, Rename and Delete from the preset menu. Presets are stored one file each in `~/Library/Audio/Presets/mturnbo/Kicker`. The preset name shows a `*` when the sound differs from the saved preset (MTU-77).
 - JUCE 8 CMake project producing a VST3 and a standalone app, with Catch2 tests and pluginval checks. Includes an analysis of the 50 reference kicks in `docs/reference-kicks.md` (#1).
 - Kick sound engine:
   - sine-to-triangle body with an exponential pitch sweep and an exponential amp decay

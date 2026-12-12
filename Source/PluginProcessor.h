@@ -26,10 +26,12 @@ public:
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
 
-    int getNumPrograms() override { return presets.numPresets(); }
-    int getCurrentProgram() override { return presets.currentIndex(); }
-    void setCurrentProgram (int index) override { presets.load (index); }
-    const juce::String getProgramName (int index) override { return presets.names()[index]; }
+    // Hosts see only the factory presets as programs, so the program list stays the same whatever user
+    // presets exist. While a user preset is loaded, the current program reads as 0.
+    int getNumPrograms() override { return presets.numFactoryPresets(); }
+    int getCurrentProgram() override;
+    void setCurrentProgram (int index) override;
+    const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
 
     void getStateInformation (juce::MemoryBlock& destData) override;

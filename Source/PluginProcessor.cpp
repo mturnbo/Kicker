@@ -58,6 +58,23 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         buffer.copyFrom (channel, 0, buffer, 0, 0, numSamples);
 }
 
+int KickerAudioProcessor::getCurrentProgram()
+{
+    const int index = presets.currentIndex();
+    return juce::isPositiveAndBelow (index, presets.numFactoryPresets()) ? index : 0;
+}
+
+void KickerAudioProcessor::setCurrentProgram (int index)
+{
+    if (juce::isPositiveAndBelow (index, presets.numFactoryPresets()))
+        presets.load (index);
+}
+
+const juce::String KickerAudioProcessor::getProgramName (int index)
+{
+    return juce::isPositiveAndBelow (index, presets.numFactoryPresets()) ? presets.names()[index] : juce::String();
+}
+
 void KickerAudioProcessor::loadPreset (int index)
 {
     presets.load (index);
@@ -66,12 +83,14 @@ void KickerAudioProcessor::loadPreset (int index)
 
 void KickerAudioProcessor::nextPreset()
 {
-    loadPreset ((presets.currentIndex() + 1) % presets.numPresets());
+    presets.next();
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 
 void KickerAudioProcessor::previousPreset()
 {
-    loadPreset ((presets.currentIndex() + presets.numPresets() - 1) % presets.numPresets());
+    presets.previous();
+    updateHostDisplay (ChangeDetails().withProgramChanged (true));
 }
 
 juce::AudioProcessorEditor* KickerAudioProcessor::createEditor()
@@ -90,7 +109,10 @@ void KickerAudioProcessor::setStateInformation (const void* data, int sizeInByte
 {
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml != nullptr && xml->hasTagName (state.state.getType()))
+    {
         state.replaceState (juce::ValueTree::fromXml (*xml));
+        presets.restoreFromState();
+    }
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
