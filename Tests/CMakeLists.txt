@@ -12,7 +12,11 @@ add_executable(KickerTests
     PresetTests.cpp
     EditorTests.cpp
     VersionTests.cpp
+    AudioUnitBundleTests.cpp
 )
+
+# The AU bundle test reads the built component's Info.plist, so build the AU first.
+add_dependencies(KickerTests Kicker_AU)
 
 # Link the plug-in's shared code (which already contains the compiled JUCE modules) and reuse its
 # include paths and defines, rather than linking the JUCE modules again.
@@ -23,6 +27,7 @@ target_include_directories(KickerTests PRIVATE
 target_compile_definitions(KickerTests PRIVATE
     $<TARGET_PROPERTY:Kicker,COMPILE_DEFINITIONS>
     KICKER_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
+    KICKER_AU_BUNDLE="$<TARGET_BUNDLE_DIR:Kicker_AU>"
 )
 target_link_libraries(KickerTests PRIVATE Kicker Catch2::Catch2WithMain)
 

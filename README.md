@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/mturnbo/Kicker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mturnbo/Kicker/actions/workflows/ci.yml)
 
-Kicker is a kick drum synthesizer VST3 instrument for MacOS, built with JUCE. It builds kicks from scratch (oscillator, pitch envelope, amp envelope, click/transient, drive) and plays them from MIDI. Every MIDI note plays the same kick.
+Kicker is a kick drum synthesizer instrument (VST3 and Audio Unit) for MacOS, built with JUCE. It builds kicks from scratch (oscillator, pitch envelope, amp envelope, click/transient, drive) and plays them from MIDI. Every MIDI note plays the same kick.
 
 ![Kicker plugin window](docs/ui-snapshot.png)
 
@@ -20,7 +20,7 @@ cmake --build build --config Release -j
 ctest --test-dir build -C Release
 ```
 
-The build copies `Kicker.vst3` to `~/Library/Audio/Plug-Ins/VST3/`. A standalone app is at `build/Kicker_artefacts/Release/Standalone/Kicker.app`.
+The build copies `Kicker.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `Kicker.component` (Audio Unit, for Logic and other AU hosts) to `~/Library/Audio/Plug-Ins/Components/`. To check the AU, run `auval -v aumu Kckr Mtrn`. A standalone app is at `build/Kicker_artefacts/Release/Standalone/Kicker.app`.
 
 To render one kick to a WAV file for listening or analysis: `build/KickerRender /tmp/kick.wav [decay=300 sweep=36 ...]`.
 
