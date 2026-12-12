@@ -26,7 +26,10 @@ All of v1's features are built. 1.0.0 will follow once the sound has been tuned 
   - Play pad for auditioning
   - keyboard focus only while typing, program-change notification, edit gestures for typed values, and a throttled waveform refresh
 - UI snapshot in the README (#6).
-- Semantic versioning. The `VERSION` file is the single source of truth, the version is shown in the plug-in header, and the build records the git commit (MTU-72).
+- Semantic versioning. The `VERSION` file is the single source of truth, the version is shown in the plug-in header, and the build records the git commit (MTU-72, #7).
+
+### Changed
+- The KICKER title in the header now uses Racing Sans One. The font is embedded in the plug-in and licensed under the SIL OFL 1.1, which is in `Resources/Fonts/OFL.txt`. The header tagline is capitalised as "Kick Drum Synth" (MTU-73, #8).
 
 [Unreleased]: https://github.com/mturnbo/Kicker/compare/v0.9.0...HEAD
 [0.9.0]: https://github.com/mturnbo/Kicker/releases/tag/v0.9.0
