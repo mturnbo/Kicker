@@ -1,8 +1,6 @@
 # Kicker
 
-Kicker is a kick drum synthesizer VST3 instrument for Ableton Live on macOS, built with JUCE. It builds kicks from scratch (oscillator, pitch envelope, amp envelope, click/transient, drive) and plays them from MIDI. Every MIDI note plays the same kick.
-
-Status: v1 is built. It has the sound engine, 13 automatable parameters, 7 factory presets and its own UI. Final sound tuning in Ableton is still to do.
+Kicker is a kick drum synthesizer VST3 instrument for MacOS, built with JUCE. It builds kicks from scratch (oscillator, pitch envelope, amp envelope, click/transient, drive) and plays them from MIDI. Every MIDI note plays the same kick.
 
 ![Kicker plugin window](docs/ui-snapshot.png)
 
