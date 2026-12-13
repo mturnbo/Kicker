@@ -24,11 +24,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_OSX_DEPLOYMENT_TARGET "11.0" CACHE STRING "Minimum macOS version")
 
 include(FetchContent)
+include(cmake/Dependencies.cmake)
 
 FetchContent_Declare(
     JUCE
     GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
-    GIT_TAG 8.0.15
+    GIT_TAG ${KICKER_JUCE_TAG}
     GIT_SHALLOW TRUE
 )
 FetchContent_MakeAvailable(JUCE)
@@ -76,12 +77,16 @@ target_sources(Kicker
 
 target_include_directories(Kicker PRIVATE Source)
 
+# The commit hash lives in one generated file rather than a compile definition, so a new commit doesn't
+# change every file's compile command (which would make ccache miss on everything).
+configure_file(Source/BuildInfo.cpp.in "${CMAKE_CURRENT_BINARY_DIR}/generated/BuildInfo.cpp" @ONLY)
+target_sources(Kicker PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated/BuildInfo.cpp")
+
 target_compile_definitions(Kicker
     PUBLIC
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
         JUCE_VST3_CAN_REPLACE_VST2=0
-        KICKER_GIT_COMMIT="${KICKER_GIT_COMMIT}"
 )
 
 target_link_libraries(Kicker

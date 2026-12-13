@@ -12,6 +12,12 @@ concurrency:
 
 env:
   PLUGINVAL_VERSION: v1.0.4
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_BASEDIR: ${{ github.workspace }}
+  CCACHE_COMPRESS: "1"
+  CCACHE_MAXSIZE: 500M
+  # JUCE uses __DATE__/__TIME__ in a few places; don't let them force a miss.
+  CCACHE_SLOPPINESS: time_macros
 
 jobs:
   build-test-validate:
@@ -22,21 +28,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Keyed on the pinned JUCE and Catch2 versions only, so source or CMake changes don't throw it away.
       - name: Cache FetchContent downloads (JUCE, Catch2)
         uses: actions/cache@v4
         with:
           path: .deps
-          key: fetchcontent-${{ runner.os }}-${{ hashFiles('**/CMakeLists.txt') }}
+          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          restore-keys: |
+            fetchcontent-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Install ccache
+        run: brew install ccache
+
+      # Every run saves a new cache entry and starts from the newest one this branch can see:
+      # its own earlier runs first, then main's.
+      - name: Cache compiler output (ccache)
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.head_ref || github.ref_name }}-
+            ccache-${{ runner.os }}-${{ runner.arch }}-main-
+            ccache-${{ runner.os }}-${{ runner.arch }}-
 
       - name: Configure
         run: >
           cmake -B build
           -DCMAKE_BUILD_TYPE=Release
           -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps"
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           -DKICKER_COPY_PLUGIN=OFF
 
       - name: Build
-        run: cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+        run: |
+          ccache --zero-stats
+          cmake --build build --config Release -j "$(sysctl -n hw.ncpu)"
+          ccache --show-stats
 
       - name: Test
         run: ctest --test-dir build -C Release --output-on-failure
