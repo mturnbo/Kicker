@@ -26,6 +26,8 @@ To render one kick to a WAV file for listening or analysis: `build/KickerRender 
 
 To regenerate the UI snapshot at `/tmp/kicker_ui.png` (2x scale), run `build/Tests/KickerTests "[snapshot]"`, then copy it to `docs/ui-snapshot.png`.
 
+Presets: click the preset name for the menu. It has the factory presets, your own presets, and Save As…, Rename… and Delete…. Your presets are saved one file each (`<Name>.kickerpreset`) in `~/Library/Audio/Presets/mturnbo/Kicker`. Back up that folder to keep them. A `*` after the preset name means the sound has changed since the preset was loaded or saved. See [docs/presets.md](docs/presets.md).
+
 Reference sound analysis: [docs/reference-kicks.md](docs/reference-kicks.md).
 
 ## Versioning

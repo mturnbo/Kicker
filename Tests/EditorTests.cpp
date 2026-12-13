@@ -7,6 +7,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "TestHelpers.h"
 
 namespace
 {
@@ -16,6 +17,8 @@ struct EditorFixture
 {
     juce::ScopedJuceInitialiser_GUI juce;
     KickerAudioProcessor processor;
+    testing::TemporaryPresetFolder presetFolder;
+    bool usesTemporaryPresets = (processor.presets.setUserDirectory (presetFolder.directory), true);
     std::unique_ptr<KickerAudioProcessorEditor> editor {
         dynamic_cast<KickerAudioProcessorEditor*> (processor.createEditor())
     };
@@ -87,21 +90,20 @@ TEST_CASE ("Typing in a value label sets the parameter")
 TEST_CASE ("Preset buttons and menu change the preset")
 {
     EditorFixture f;
-    auto& box = f.editor->getPresetBox();
+    auto& selector = f.editor->getPresetSelector();
 
-    CHECK (box.getNumItems() == 7);
-    CHECK (box.getText() == "Init");
+    CHECK (selector.getDisplayedText() == "Init");
 
     f.editor->getNextButton().onClick();
     CHECK (f.processor.presets.currentIndex() == 1);
-    CHECK (box.getText() == "808 Long");
+    CHECK (selector.getDisplayedText() == "808 Long");
 
     f.editor->getPreviousButton().onClick();
     f.editor->getPreviousButton().onClick();
     CHECK (f.processor.presets.currentIndex() == 6);
-    CHECK (box.getText() == "Sub Boom");
+    CHECK (selector.getDisplayedText() == "Sub Boom");
 
-    box.setSelectedItemIndex (2, juce::sendNotificationSync);
+    f.editor->handlePresetMenuResult (3); // menu item ids are list index + 1
     CHECK (f.processor.presets.currentName() == "909 Punch");
     CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (57.0, 1.0e-3));
 }
@@ -190,7 +192,7 @@ TEST_CASE ("Plug-in view accepts keyboard focus so value fields can be typed int
     CHECK_FALSE (f.editor->getWantsKeyboardFocus());
     CHECK_FALSE (f.editor->getNextButton().getWantsKeyboardFocus());
     CHECK_FALSE (f.editor->getPreviousButton().getWantsKeyboardFocus());
-    CHECK_FALSE (f.editor->getPresetBox().getWantsKeyboardFocus());
+    CHECK_FALSE (f.editor->getPresetSelector().getWantsKeyboardFocus());
     for (const auto& knob : f.editor->getKnobs())
         CHECK_FALSE (knob->getSlider().getWantsKeyboardFocus());
 }
@@ -246,7 +248,7 @@ TEST_CASE ("Editor preset changes tell the host the program changed")
     CHECK (log.programChanges == 2);
     CHECK (f.processor.getCurrentProgram() == 0);
 
-    f.editor->getPresetBox().setSelectedItemIndex (5, juce::sendNotificationSync);
+    f.editor->handlePresetMenuResult (6);
     CHECK (log.programChanges == 3);
     CHECK (f.processor.getCurrentProgram() == 5);
 

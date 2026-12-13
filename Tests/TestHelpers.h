@@ -6,6 +6,14 @@
 
 namespace testing
 {
+// An empty folder for user presets, removed with everything in it at the end of the test.
+struct TemporaryPresetFolder
+{
+    juce::File directory = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                               .getNonexistentChildFile ("KickerPresetTest", "", false);
+    ~TemporaryPresetFolder() { directory.deleteRecursively(); }
+};
+
 // Plays one full-velocity note at sample 0 and returns the left channel.
 inline std::vector<float> renderNote (KickerAudioProcessor& processor, double sampleRate, double seconds)
 {

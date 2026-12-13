@@ -21,3 +21,15 @@ Notes:
 - **808 Long** is modelled on the one long boom in the reference set (#31, which is about 870 ms to −40 dB).
 - **Hard Clip** is pulled down 1.5 dB. Hard clipping makes it the densest preset, and without the cut it sat 2.5 dB above Init.
 - **Long presets** (808 Long, Sub Boom) measure 2 dB quieter in RMS. Their energy is spread over a much longer tail, and they still peak at −1 dBFS.
+
+## User presets
+
+The preset menu (click the preset name) lists the factory presets, then your own presets sorted by name. Below them are **Save As…**, **Rename…** and **Delete…**. Rename and Delete only work while one of your presets is loaded. The `<` and `>` buttons step through the factory presets, then your presets, and wrap around.
+
+- **Storage:** each user preset is one XML file, `<Name>.kickerpreset`, in `~/Library/Audio/Presets/mturnbo/Kicker`. The folder is created the first time you save. The file name is the preset name. Each file stores the format version, the plug-in version and the value of all 13 parameters.
+- **Names:** names are trimmed and can be up to 64 characters. They can't contain `/`, `\` or `:`, or start with a dot. They can't match a factory preset name or another of your presets, ignoring case. Saving under an existing name asks before replacing it.
+- **Robustness:** files that can't be read are skipped. Parameters missing from a file go to their defaults, unknown ones are ignored, and out-of-range values are clamped.
+- **Modified marker:** a `*` after the preset name means at least one parameter differs from the loaded or saved preset.
+- **Sessions:** a Live set remembers which preset was loaded. If that user preset has since been deleted, the set keeps its own sound and shows the old name with a `*`. Deleting the current preset works the same way.
+- **Host programs:** the VST3/AU program list contains only the factory presets, so it doesn't change when you add or remove your own presets.
+

@@ -53,6 +53,14 @@ KickerLookAndFeel::KickerLookAndFeel()
     setColour (juce::ComboBox::textColourId, colours::text);
     setColour (juce::ComboBox::outlineColourId, colours::panelBorder);
     setColour (juce::ComboBox::arrowColourId, colours::muted);
+    setColour (juce::AlertWindow::backgroundColourId, colours::panel);
+    setColour (juce::AlertWindow::textColourId, colours::text);
+    setColour (juce::AlertWindow::outlineColourId, colours::panelBorder);
+    setColour (juce::TextEditor::backgroundColourId, colours::background);
+    setColour (juce::TextEditor::textColourId, colours::text);
+    setColour (juce::TextEditor::outlineColourId, colours::panelBorder);
+    setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
+    setColour (juce::PopupMenu::headerTextColourId, colours::muted);
     setColour (juce::PopupMenu::backgroundColourId, colours::panel);
     setColour (juce::PopupMenu::textColourId, colours::text);
     setColour (juce::PopupMenu::highlightedBackgroundColourId, colours::accent);
