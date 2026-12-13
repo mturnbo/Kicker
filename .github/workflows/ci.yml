@@ -40,12 +40,15 @@ jobs:
       - name: Install ccache
         run: brew install ccache
 
+      # ccache covers compiling; the ThinLTO cache covers the link-time optimisation that ccache can't.
       # Every run saves a new cache entry and starts from the newest one this branch can see:
       # its own earlier runs first, then main's.
-      - name: Cache compiler output (ccache)
+      - name: Cache compiler and link output (ccache, ThinLTO)
         uses: actions/cache@v4
         with:
-          path: .ccache
+          path: |
+            .ccache
+            .lto-cache
           key: ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.head_ref || github.ref_name }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             ccache-${{ runner.os }}-${{ runner.arch }}-${{ github.head_ref || github.ref_name }}-
@@ -59,6 +62,7 @@ jobs:
           -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DKICKER_LTO_CACHE_DIR="${{ github.workspace }}/.lto-cache"
           -DKICKER_COPY_PLUGIN=OFF
 
       - name: Build

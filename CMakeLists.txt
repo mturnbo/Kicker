@@ -96,8 +96,22 @@ target_link_libraries(Kicker
         juce::juce_dsp
     PUBLIC
         juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
         juce::juce_recommended_warning_flags
+)
+
+# Release builds use ThinLTO rather than JUCE's full LTO (juce_recommended_lto_flags). ThinLTO optimises
+# about as well, links in parallel, and keeps a cache of per-module results, so a rebuild only redoes the
+# modules that changed. Debug builds have no LTO.
+set(KICKER_LTO_CACHE_DIR "${CMAKE_BINARY_DIR}/lto-cache" CACHE PATH "ThinLTO link cache")
+target_compile_options(Kicker PUBLIC $<$<CONFIG:Release>:-flto=thin>)
+target_link_options(Kicker PUBLIC
+    $<$<CONFIG:Release>:-flto=thin>
+    $<$<CONFIG:Release>:LINKER:-cache_path_lto,${KICKER_LTO_CACHE_DIR}>
+    # Drop cache entries unused for a week, checked at most once an hour.
+    $<$<CONFIG:Release>:LINKER:-prune_after_lto,604800>
+    $<$<CONFIG:Release>:LINKER:-prune_interval_lto,3600>
+    # Same workaround JUCE applies with its LTO flags (a linker bug in Xcode 15).
+    $<$<CONFIG:Release>:LINKER:-weak_reference_mismatches,weak>
 )
 
 option(KICKER_BUILD_TESTS "Build unit tests" ON)
