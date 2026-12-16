@@ -143,7 +143,7 @@ void ChopperAudioProcessor::setStateInformation (const void* data, int sizeInByt
         if (flac.fromBase64Encoding (child->getStringAttribute (flacAttribute)) && chopper::decodeFlac (flac, audio, rate))
         {
             auto result = chopper::makeSample (child->getStringAttribute (fileNameAttribute), std::move (audio),
-                                               child->getDoubleAttribute (sampleRateAttribute, rate), currentPlaybackRate());
+                                               rate, currentPlaybackRate());
             if (auto* made = std::get_if<std::shared_ptr<const chopper::Sample>> (&result))
                 restored = *made;
         }

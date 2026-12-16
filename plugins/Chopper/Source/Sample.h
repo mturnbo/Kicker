@@ -8,6 +8,10 @@
 namespace chopper
 {
 inline constexpr double maxSampleSeconds = 10.0;
+// Sample rates outside this range are refused, so a corrupt file or state can't ask for a huge buffer.
+inline constexpr double minSampleRate = 8000.0;
+inline constexpr double maxSampleRate = 384000.0;
+bool isSupportedSampleRate (double rate);
 
 // One loaded sample: the audio as it came from the file, and a copy resampled to the host's rate for playback.
 struct Sample

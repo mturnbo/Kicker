@@ -2,6 +2,8 @@
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 #include <catch2/matchers/catch_matchers_string.hpp>
 
+#include <limits>
+
 #include "PluginProcessor.h"
 #include "TestHelpers.h"
 #include "ui/SampleDisplay.h"
@@ -199,4 +201,39 @@ TEST_CASE ("Timeline: 0.1 s ticks and 0.5 s labels by default, adapted for short
     check (0.3, 846.0f, 0.02, 0.1);
     check (0.05, 846.0f, 0.01, 0.05);
     check (10.0, 300.0f, 0.5, 2.5); // a narrow display spreads the labels out
+}
+
+TEST_CASE ("Unsupported sample rates are refused before anything is allocated")
+{
+    for (const double rate : { 0.0, -44100.0, 1.0, 1.0e9, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity() })
+    {
+        CAPTURE (rate);
+        CHECK_FALSE (chopper::isSupportedSampleRate (rate));
+        const auto result = chopper::makeSample ("x.wav", testing::makeSignal (1, 100, 44100.0), rate, 44100.0);
+        CHECK (std::holds_alternative<juce::String> (result));
+    }
+    CHECK (chopper::isSupportedSampleRate (44100.0));
+    CHECK (chopper::isSupportedSampleRate (192000.0));
+}
+
+TEST_CASE ("Decoding a saved FLAC block refuses audio Chopper would never have saved")
+{
+    juce::AudioBuffer<float> out;
+    double rate = 0.0;
+
+    // Longer than 10 s.
+    const auto tooLong = chopper::encodeFlac (testing::makeSignal (1, 8000 * 11, 8000.0), 8000.0);
+    CHECK_FALSE (chopper::decodeFlac (tooLong, out, rate));
+
+    // More than two channels.
+    const auto surround = chopper::encodeFlac (testing::makeSignal (3, 1000, 44100.0), 44100.0);
+    CHECK_FALSE (chopper::decodeFlac (surround, out, rate));
+
+    // Not FLAC at all.
+    const juce::MemoryBlock junk ("not flac", 8);
+    CHECK_FALSE (chopper::decodeFlac (junk, out, rate));
+
+    const auto good = chopper::encodeFlac (testing::makeSignal (2, 1000, 44100.0), 44100.0);
+    CHECK (chopper::decodeFlac (good, out, rate));
+    CHECK (rate == 44100.0);
 }

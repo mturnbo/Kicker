@@ -20,6 +20,11 @@ void registerSampleFormats (juce::AudioFormatManager& formats)
     formats.registerBasicFormats();
 }
 
+bool isSupportedSampleRate (double rate)
+{
+    return std::isfinite (rate) && rate >= minSampleRate && rate <= maxSampleRate;
+}
+
 bool isSupportedSampleFile (const juce::File& file)
 {
     return file.hasFileExtension ("wav;aif;aiff;mp3");
@@ -36,8 +41,10 @@ std::variant<std::shared_ptr<const Sample>, juce::String> readSampleFile (const 
         return "Couldn't open " + name + ". Chopper takes WAV, AIFF or MP3 files.";
 
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
-    if (reader == nullptr || reader->sampleRate <= 0.0)
+    if (reader == nullptr)
         return "Couldn't read " + name + ". Chopper takes WAV, AIFF or MP3 files.";
+    if (! isSupportedSampleRate (reader->sampleRate))
+        return name + " has an unsupported sample rate.";
 
     // Check the length before reading, so a long file is refused without decoding it.
     const double seconds = static_cast<double> (reader->lengthInSamples) / reader->sampleRate;
@@ -63,7 +70,9 @@ std::variant<std::shared_ptr<const Sample>, juce::String> makeSample (const juce
 {
     if (original.getNumChannels() < 1 || original.getNumChannels() > 2)
         return fileName + " has " + juce::String (original.getNumChannels()) + " channels. Chopper takes mono or stereo samples.";
-    if (original.getNumSamples() == 0 || originalSampleRate <= 0.0)
+    if (! isSupportedSampleRate (originalSampleRate) || ! isSupportedSampleRate (playbackSampleRate))
+        return fileName + " has an unsupported sample rate.";
+    if (original.getNumSamples() == 0)
         return fileName + " is empty.";
     const double seconds = original.getNumSamples() / originalSampleRate;
     if (seconds > maxSampleSeconds)
@@ -145,7 +154,9 @@ bool decodeFlac (const juce::MemoryBlock& block, juce::AudioBuffer<float>& out, 
     juce::FlacAudioFormat flac;
     std::unique_ptr<juce::AudioFormatReader> reader (
         flac.createReaderFor (new juce::MemoryInputStream (block, false), true));
-    if (reader == nullptr || reader->lengthInSamples <= 0)
+    // The block comes from a saved state, which may be corrupt: check it before allocating anything.
+    if (reader == nullptr || reader->numChannels < 1 || reader->numChannels > 2 || ! isSupportedSampleRate (reader->sampleRate)
+        || reader->lengthInSamples <= 0 || static_cast<double> (reader->lengthInSamples) > maxSampleSeconds * reader->sampleRate)
         return false;
 
     out.setSize (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
