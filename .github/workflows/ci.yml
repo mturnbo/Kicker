@@ -28,14 +28,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Keyed on the pinned JUCE and Catch2 versions only, so source or CMake changes don't throw it away.
+      # Keyed on the pinned JUCE and Catch2 versions, so source or CMake changes don't throw it away, and on the
+      # repository name: CMake's sub-builds in .deps record absolute paths, so an entry saved under another checkout
+      # folder (such as before the repository was renamed from Kicker) fails to configure.
       - name: Cache FetchContent downloads (JUCE, Catch2)
         uses: actions/cache@v4
         with:
           path: .deps
-          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ github.event.repository.name }}-${{ hashFiles('cmake/Dependencies.cmake') }}
           restore-keys: |
-            fetchcontent-${{ runner.os }}-${{ runner.arch }}-
+            fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ github.event.repository.name }}-
 
       - name: Install ccache
         run: brew install ccache
