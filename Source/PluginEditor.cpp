@@ -58,15 +58,16 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     spectrum.setSignal (waveform.getWaveform(), kicker::ui::WaveformDisplay::renderSampleRate, p.currentParams());
     addAndMakeVisible (spectrum);
 
-    sections.push_back ({ "Body", { 16, row1, 261, rowHeight },
-                          { addKnob (ids::tune, "Tune"), addKnob (ids::shape, "Shape"), addKnob (ids::decay, "Decay") } });
-    sections.push_back ({ "Pitch sweep", { 293, row1, 174, rowHeight },
+    // Knob columns are 77-78 px wide on both rows, with 16 px between sections.
+    sections.push_back ({ "Body", { 16, row1, 308, rowHeight },
+                          { addKnob (ids::tune, "Tune"), addKnob (ids::shape, "Shape"), addKnob (ids::hold, "Hold"), addKnob (ids::decay, "Decay") } });
+    sections.push_back ({ "Pitch sweep", { 340, row1, 154, rowHeight },
                           { addKnob (ids::sweep, "Sweep"), addKnob (ids::sweepTime, "Time") } });
-    sections.push_back ({ "Click", { 483, row1, 261, rowHeight },
+    sections.push_back ({ "Click", { 510, row1, 234, rowHeight },
                           { addKnob (ids::clickLevel, "Level"), addKnob (ids::clickTone, "Tone"), addKnob (ids::clickLength, "Length") } });
-    sections.push_back ({ "Drive", { 16, row2, 174, rowHeight },
+    sections.push_back ({ "Drive", { 16, row2, 154, rowHeight },
                           { addKnob (ids::drive, "Drive"), addKnob (ids::driveMode, "Mode") } });
-    sections.push_back ({ "Output", { 206, row2, 261, rowHeight },
+    sections.push_back ({ "Output", { 186, row2, 231, rowHeight },
                           { addKnob (ids::tone, "Tone"), addKnob (ids::level, "Level"), addKnob (ids::velSens, "Vel Sens") } });
 
     playPad.onPlay = [this] { kickerProcessor.requestAudition(); };
@@ -147,7 +148,7 @@ void KickerAudioProcessorEditor::resized()
                                          rowHeight - knobTop - 12);
     }
 
-    playPad.setBounds (483, row2, 261, rowHeight);
+    playPad.setBounds (433, row2, 311, rowHeight);
 }
 
 void KickerAudioProcessorEditor::syncPresetBox()

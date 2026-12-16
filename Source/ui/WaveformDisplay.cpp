@@ -16,7 +16,8 @@ constexpr float maxSweepOctaves = 4.0f; // the Sweep parameter's 48 st maximum
 bool sameParams (const KickParams& a, const KickParams& b)
 {
     using juce::exactlyEqual;
-    return exactlyEqual (a.tuneHz, b.tuneHz) && exactlyEqual (a.shape, b.shape) && exactlyEqual (a.decayMs, b.decayMs)
+    return exactlyEqual (a.tuneHz, b.tuneHz) && exactlyEqual (a.shape, b.shape) && exactlyEqual (a.holdMs, b.holdMs)
+        && exactlyEqual (a.decayMs, b.decayMs)
         && exactlyEqual (a.sweepSemitones, b.sweepSemitones) && exactlyEqual (a.sweepTimeMs, b.sweepTimeMs)
         && exactlyEqual (a.clickLevel, b.clickLevel) && exactlyEqual (a.clickToneHz, b.clickToneHz)
         && exactlyEqual (a.clickLengthMs, b.clickLengthMs) && exactlyEqual (a.drive, b.drive)

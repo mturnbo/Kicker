@@ -115,9 +115,11 @@ float KickVoice::renderHit (Hit& hit)
     hit.phase += freq / sr;
     hit.phase -= std::floor (hit.phase);
 
-    // Amp envelope: short linear attack, then exponential decay to -60 dB at Decay.
+    // Amp envelope: short linear attack, full level until Hold (counted from note-on), then an
+    // exponential decay of 60 dB over Decay. Hold only delays the amp; the pitch sweep is unchanged.
     const float attack = std::min (1.0f, tMs / attackMs);
-    const float ampDb = -60.0f * tMs / std::max (p.decayMs, 1.0f);
+    const float decayTMs = std::max (0.0f, tMs - p.holdMs);
+    const float ampDb = -60.0f * decayTMs / std::max (p.decayMs, 1.0f);
     const float amp = attack * dbToGain (ampDb);
 
     // Click: seeded noise through a 2-pole high-pass, decaying ~35 dB over Click Length.

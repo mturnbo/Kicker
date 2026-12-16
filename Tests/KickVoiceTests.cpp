@@ -48,6 +48,64 @@ double measureFrequency (const std::vector<float>& x, size_t begin, size_t end, 
 }
 
 double toDb (float gain) { return 20.0 * std::log10 (std::max (gain, 1.0e-12f)); }
+
+// Time of the last sample within 1 dB of the hit's peak.
+double timeAboveMinus1Db (const std::vector<float>& x, double sampleRate)
+{
+    const float threshold = peakOf (x, 0, x.size()) * std::pow (10.0f, -1.0f / 20.0f);
+    size_t last = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+        if (std::abs (x[i]) >= threshold)
+            last = i;
+    return 1000.0 * static_cast<double> (last) / sampleRate;
+}
+
+std::vector<float> renderWithHold (float holdMs, double sampleRate)
+{
+    kicker::KickParams params;
+    params.holdMs = holdMs;
+    params.clickLevel = 0.0f; // body only, so the peak is the body's
+    return kicker::renderKick (params, sampleRate, static_cast<int> (0.6 * sampleRate));
+}
+}
+
+TEST_CASE ("Hold 0 renders exactly like the default kick")
+{
+    kicker::KickParams params;
+    REQUIRE (params.holdMs == 0.0f);
+    kicker::KickParams explicitZero = params;
+    explicitZero.holdMs = 0.0f;
+    CHECK (kicker::renderKick (params, 48000.0, 24000) == kicker::renderKick (explicitZero, 48000.0, 24000));
+}
+
+TEST_CASE ("Hold keeps the kick near full level for about the hold time")
+{
+    constexpr double sampleRate = 48000.0;
+    const double base = timeAboveMinus1Db (renderWithHold (0.0f, sampleRate), sampleRate);
+    const auto holdMs = GENERATE (25.0f, 100.0f, 200.0f);
+    CAPTURE (holdMs, base);
+
+    const double held = timeAboveMinus1Db (renderWithHold (holdMs, sampleRate), sampleRate);
+    // One body cycle at the settled 55 Hz is ~18 ms, so peaks are only that finely resolved.
+    CHECK_THAT (held - base, Catch::Matchers::WithinAbs (holdMs, 20.0));
+}
+
+TEST_CASE ("Hold leaves the pitch sweep and the start of the hit unchanged")
+{
+    constexpr double sampleRate = 48000.0;
+    const auto plain = renderWithHold (0.0f, sampleRate);
+    const auto held = renderWithHold (100.0f, sampleRate);
+
+    // Same zero crossings (the pitch) throughout the sweep, and the attack starts the same way.
+    const auto sweepEnd = static_cast<size_t> (0.09 * sampleRate);
+    CHECK_THAT (measureFrequency (held, 1, sweepEnd, sampleRate),
+                Catch::Matchers::WithinRel (measureFrequency (plain, 1, sweepEnd, sampleRate), 1.0e-6));
+    CHECK_THAT (held[10], Catch::Matchers::WithinRel (plain[10], 1.0e-2f));
+
+    // Then the held kick decays later: by 300 ms it is well above the plain one.
+    const auto at300 = static_cast<size_t> (0.3 * sampleRate);
+    const auto window = static_cast<size_t> (0.02 * sampleRate);
+    CHECK (toDb (peakOf (held, at300, at300 + window)) - toDb (peakOf (plain, at300, at300 + window)) > 15.0);
 }
 
 TEST_CASE ("KickVoice is silent before any note")

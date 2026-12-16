@@ -47,7 +47,7 @@ TEST_CASE ("Every parameter has exactly one knob attached to it")
     for (auto* parameter : f.processor.getParameters())
         parameterIds.insert (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
 
-    CHECK (f.editor->getKnobs().size() == 13);
+    CHECK (f.editor->getKnobs().size() == 14);
     CHECK (knobIds == parameterIds);
 }
 
@@ -108,6 +108,35 @@ TEST_CASE ("Preset buttons and menu change the preset")
     CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (57.0, 1.0e-3));
 }
 
+TEST_CASE ("Hold sits next to Decay and every knob fits the window without overlapping")
+{
+    EditorFixture f;
+    const auto& knobs = f.editor->getKnobs();
+
+    const auto find = [&knobs] (const char* id) -> const kicker::ui::Knob*
+    {
+        for (const auto& knob : knobs)
+            if (knob->getParameterId() == id)
+                return knob.get();
+        return nullptr;
+    };
+    const auto* hold = find (kicker::paramIds::hold);
+    const auto* decay = find (kicker::paramIds::decay);
+    REQUIRE (hold != nullptr);
+    REQUIRE (decay != nullptr);
+    CHECK (hold->getY() == decay->getY());
+    CHECK (hold->getRight() == decay->getX());
+
+    for (size_t i = 0; i < knobs.size(); ++i)
+    {
+        CAPTURE (knobs[i]->getParameterId());
+        CHECK (f.editor->getLocalBounds().contains (knobs[i]->getBounds()));
+        CHECK_FALSE (knobs[i]->getBounds().intersects (f.editor->getPlayPad().getBounds()));
+        for (size_t j = i + 1; j < knobs.size(); ++j)
+            CHECK_FALSE (knobs[i]->getBounds().intersects (knobs[j]->getBounds()));
+    }
+}
+
 TEST_CASE ("Waveform display renders 600 ms of the current kick")
 {
     EditorFixture f;
@@ -129,6 +158,32 @@ TEST_CASE ("Waveform display renders 600 ms of the current kick")
     for (const float v : display.getWaveform())
         quietPeak = std::max (quietPeak, std::abs (v));
     CHECK_THAT (20.0 * std::log10 (quietPeak / peak), WithinAbs (-24.0, 0.5));
+}
+
+TEST_CASE ("Waveform and spectrum redraw when Hold changes")
+{
+    EditorFixture f;
+    auto& display = f.editor->getWaveformDisplay();
+    const auto before = display.getWaveform();
+    const auto preparesBefore = f.editor->getSpectrumDisplay().getPrepareCount();
+
+    auto* hold = f.processor.state.getParameter (kicker::paramIds::hold);
+    hold->setValueNotifyingHost (hold->convertTo0to1 (100.0f));
+    display.refreshNow();
+
+    const auto& after = display.getWaveform();
+    REQUIRE (after.size() == before.size());
+    // At 150 ms the held kick is still near full level; the default one is ~20 dB down (after drive).
+    const auto at150 = static_cast<size_t> (0.15 * kicker::ui::WaveformDisplay::renderSampleRate);
+    const auto window = static_cast<size_t> (0.02 * kicker::ui::WaveformDisplay::renderSampleRate);
+    float peakBefore = 0.0f, peakAfter = 0.0f;
+    for (size_t i = at150; i < at150 + window; ++i)
+    {
+        peakBefore = std::max (peakBefore, std::abs (before[i]));
+        peakAfter = std::max (peakAfter, std::abs (after[i]));
+    }
+    CHECK (peakAfter > 5.0f * peakBefore);
+    CHECK (f.editor->getSpectrumDisplay().getPrepareCount() > preparesBefore);
 }
 
 TEST_CASE ("Play pad auditions a full-velocity kick")

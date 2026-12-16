@@ -15,6 +15,9 @@ add_executable(KickerTests
     AudioUnitBundleTests.cpp
     SpectrumTests.cpp
     UserPresetTests.cpp
+    RenderArgsTests.cpp
+    EngineReferenceTests.cpp
+    reference/KickVoice_v0_10_0.cpp
 )
 
 # The AU bundle test reads the built component's Info.plist, so build the AU first.
@@ -24,6 +27,8 @@ add_dependencies(KickerTests Kicker_AU)
 # include paths and defines, rather than linking the JUCE modules again.
 target_include_directories(KickerTests PRIVATE
     ${PROJECT_SOURCE_DIR}/Source
+    ${PROJECT_SOURCE_DIR}/Tools
+    ${CMAKE_CURRENT_SOURCE_DIR}
     $<TARGET_PROPERTY:Kicker,INCLUDE_DIRECTORIES>
 )
 target_compile_definitions(KickerTests PRIVATE

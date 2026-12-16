@@ -123,3 +123,10 @@ endif()
 
 add_executable(KickerRender Tools/RenderKick.cpp Source/dsp/KickVoice.cpp)
 target_include_directories(KickerRender PRIVATE Source)
+
+if(KICKER_BUILD_TESTS)
+    # The CLI must accept every documented name and fail, without writing a file, on anything else.
+    add_test(NAME KickerRender.accepts_hold COMMAND KickerRender "${CMAKE_BINARY_DIR}/render-test-hold.wav" hold=100 decay=300)
+    add_test(NAME KickerRender.rejects_unknown_name COMMAND KickerRender "${CMAKE_BINARY_DIR}/render-test-bad.wav" hodl=100)
+    set_tests_properties(KickerRender.rejects_unknown_name PROPERTIES WILL_FAIL TRUE)
+endif()

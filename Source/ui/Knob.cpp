@@ -67,7 +67,7 @@ void Knob::resized()
     nameLabel.setBounds (area.removeFromTop (16));
     area.removeFromTop (2);
     valueLabel.setBounds (area.removeFromTop (sizes::valueFieldHeight)
-                              .withSizeKeepingCentre (juce::roundToInt (static_cast<float> (getWidth()) * sizes::valueFieldWidthRatio),
+                              .withSizeKeepingCentre (std::min (sizes::valueFieldWidth, getWidth()),
                                                       sizes::valueFieldHeight));
 }
 

@@ -211,6 +211,36 @@ TEST_CASE ("Unreadable or unexpected files are skipped; missing and unknown valu
     CHECK_THAT (f.value (ids::drive), WithinAbs (30.0, 1.0e-3));   // not in the file: default
 }
 
+TEST_CASE ("A preset file saved before Hold existed loads with Hold at 0")
+{
+    Fixture f;
+    f.writeFile ("Old Kick.kickerpreset",
+                 "<KickerPreset formatVersion=\"1\" pluginVersion=\"0.10.0\">"
+                 "<PARAM id=\"tune\" value=\"50\"/>"
+                 "<PARAM id=\"decay\" value=\"400\"/>"
+                 "</KickerPreset>");
+    f.presets.rescan();
+    REQUIRE (f.presets.numPresets() == f.presets.numFactoryPresets() + 1);
+
+    f.set (ids::hold, 150.0f);
+    f.presets.load (f.presets.numFactoryPresets());
+    CHECK_THAT (f.value (ids::hold), WithinAbs (0.0, 0.0));
+    CHECK_THAT (f.value (ids::decay), WithinAbs (400.0, 1.0e-2));
+    CHECK_FALSE (f.presets.isDirty());
+}
+
+TEST_CASE ("Save As stores Hold and loads it back")
+{
+    Fixture f;
+    f.set (ids::hold, 60.0f);
+    REQUIRE (f.presets.saveAs ("Held", false));
+    CHECK_THAT (storedValue (f.fileFor ("Held"), ids::hold), WithinAbs (60.0, 1.0e-2));
+
+    f.set (ids::hold, 0.0f);
+    f.presets.load (f.presets.currentIndex());
+    CHECK_THAT (f.value (ids::hold), WithinAbs (60.0, 1.0e-2));
+}
+
 TEST_CASE ("Modified flag follows parameter changes, loads and saves")
 {
     Fixture f;
