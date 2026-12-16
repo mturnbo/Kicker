@@ -61,6 +61,9 @@ public:
     // Called when the preset name is clicked; opens the preset menu.
     void showPresetMenu();
 
+    // Picks up preset changes and new hits from the processor. Called by the timer; public so tests can drive it.
+    void syncWithProcessor();
+
 private:
     void timerCallback() override;
     void syncPresetBox();
@@ -81,6 +84,7 @@ private:
     std::vector<std::unique_ptr<suite::KnobRow>> knobs;
     suite::SegmentedControl driveMode;
     uint32_t lastHitCount = 0;
+    uint32_t lastMidiNoteCount = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickerAudioProcessorEditor)
 };

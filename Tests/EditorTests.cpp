@@ -5,6 +5,8 @@
 #include <cmath>
 #include <set>
 
+#include <CoreFoundation/CoreFoundation.h>
+
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "TestHelpers.h"
@@ -152,6 +154,86 @@ TEST_CASE ("Preset buttons and menu change the preset")
     f.editor->handlePresetMenuResult (3); // menu item ids are list index + 1
     CHECK (f.processor.presets.currentName() == "909 Punch");
     CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (57.0, 1.0e-3));
+}
+
+TEST_CASE ("Screen readers see the Mode segments as radio buttons they can press")
+{
+    EditorFixture f;
+    auto& mode = f.editor->getDriveModeControl();
+
+    // JUCE only builds accessibility handlers for components in a window.
+    f.editor->addToDesktop (0);
+    struct RemoveFromDesktop
+    {
+        juce::Component& c;
+        ~RemoveFromDesktop() { c.removeFromDesktop(); }
+    } removeLater { *f.editor };
+
+    auto* group = mode.getAccessibilityHandler();
+    REQUIRE (group != nullptr);
+    CHECK (group->getRole() == juce::AccessibilityRole::group);
+    CHECK (group->getTitle() == "Mode");
+
+    const juce::StringArray names { "Soft", "Hard", "Fold" };
+    for (int i = 0; i < mode.getNumSegments(); ++i)
+    {
+        auto& segment = mode.getSegment (i);
+        CAPTURE (i);
+        CHECK_FALSE (segment.getWantsKeyboardFocus()); // keys stay with the host
+        auto* handler = segment.getAccessibilityHandler();
+        REQUIRE (handler != nullptr);
+        CHECK (handler->getRole() == juce::AccessibilityRole::radioButton);
+        CHECK (handler->getTitle() == names[i]);
+        CHECK (handler->getCurrentState().isCheckable());
+        CHECK (handler->getCurrentState().isChecked() == (i == mode.getSelectedIndex()));
+    }
+
+    // Press "Fold": the parameter follows, and only Fold reads as checked. A press clicks asynchronously.
+    REQUIRE (mode.getSegment (2).getAccessibilityHandler()->getActions().invoke (juce::AccessibilityActionType::press));
+    CFRunLoopRunInMode (kCFRunLoopDefaultMode, 0.05, false); // deliver JUCE's queued messages (macOS)
+    CHECK (f.processor.currentParams().driveMode == kicker::DriveMode::fold);
+    for (int i = 0; i < mode.getNumSegments(); ++i)
+        CHECK (mode.getSegment (i).getAccessibilityHandler()->getCurrentState().isChecked() == (i == 2));
+
+    // Toggling the selected segment off can't leave no mode selected.
+    REQUIRE (mode.getSegment (2).getAccessibilityHandler()->getActions().invoke (juce::AccessibilityActionType::toggle));
+    CHECK (f.processor.currentParams().driveMode == kicker::DriveMode::fold);
+    CHECK (mode.getSegment (2).getToggleState());
+
+    // Toggling another one on selects it.
+    REQUIRE (mode.getSegment (0).getAccessibilityHandler()->getActions().invoke (juce::AccessibilityActionType::toggle));
+    CHECK (f.processor.currentParams().driveMode == kicker::DriveMode::soft);
+    CHECK (mode.getSegment (0).getToggleState());
+    CHECK_FALSE (mode.getSegment (2).getToggleState());
+}
+
+TEST_CASE ("The MIDI-in light shows host notes only; Play and the playhead show every hit")
+{
+    EditorFixture f;
+    f.processor.prepareToPlay (48000.0, 256);
+    auto& bar = f.editor->getPlayPad();
+    juce::AudioBuffer<float> buffer (2, 256);
+
+    // Clicking Play with no MIDI: the play button and playhead light, the MIDI light stays off.
+    juce::MidiBuffer noMidi;
+    bar.onPlay();
+    f.processor.processBlock (buffer, noMidi);
+    CHECK (f.processor.getHitCount() == 1);
+    CHECK (f.processor.getMidiNoteCount() == 0);
+    f.editor->syncWithProcessor();
+    CHECK (bar.isPlayLit());
+    CHECK_FALSE (bar.isMidiLit());
+
+    // A note from the host lights both.
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 36, 0.8f), 10);
+    midi.addEvent (juce::MidiMessage::noteOff (1, 36), 100);
+    f.processor.processBlock (buffer, midi);
+    CHECK (f.processor.getHitCount() == 2);
+    CHECK (f.processor.getMidiNoteCount() == 1);
+    f.editor->syncWithProcessor();
+    CHECK (bar.isMidiLit());
+    CHECK (bar.isPlayLit());
 }
 
 TEST_CASE ("Cards follow the signal: Pitch > Body > Amp Env + Click > Drive > Output")
@@ -310,7 +392,7 @@ TEST_CASE ("Waveform labels describe the pitch sweep, the click and the shown le
     set (kicker::paramIds::clickLength, 8.0f);
     set (kicker::paramIds::tailLevel, 0.0f);
     display.refreshNow();
-    CHECK (display.pitchText() == juce::String::fromUTF8 ("pitch 36 st \xe2\x86\x92 0 in 25 ms"));
+    CHECK (display.pitchText() == juce::String::fromUTF8 ("pitch +36 st \xc2\xb7 \xcf\x84 25 ms"));
     CHECK (display.clickText() == "click 8 ms");
     CHECK (display.lengthText() == "600 ms");
 
@@ -320,7 +402,7 @@ TEST_CASE ("Waveform labels describe the pitch sweep, the click and the shown le
     set (kicker::paramIds::tailLevel, 20.0f);
     set (kicker::paramIds::tailDecay, 2000.0f);
     display.refreshNow();
-    CHECK (display.pitchText() == juce::String::fromUTF8 ("pitch 4.5 st \xe2\x86\x92 0 in 7.5 ms"));
+    CHECK (display.pitchText() == juce::String::fromUTF8 ("pitch +4.5 st \xc2\xb7 \xcf\x84 7.5 ms"));
     CHECK (display.clickText() == "click 12 ms");
     CHECK (display.lengthText() == juce::String (display.getLengthSeconds(), 1) + " s");
     CHECK (display.getLengthSeconds() > 1.0);

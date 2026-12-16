@@ -27,14 +27,26 @@ void PlayBar::setDotColour (juce::Colour colour)
     repaint();
 }
 
-bool PlayBar::isLit() const
+bool PlayBar::isPlayLit() const
 {
-    return litUntil > juce::Time::getMillisecondCounterHiRes();
+    return playLitUntil > juce::Time::getMillisecondCounterHiRes();
 }
 
-void PlayBar::flash()
+bool PlayBar::isMidiLit() const
 {
-    litUntil = juce::Time::getMillisecondCounterHiRes() + flashMs;
+    return midiLitUntil > juce::Time::getMillisecondCounterHiRes();
+}
+
+void PlayBar::flashPlay()
+{
+    playLitUntil = juce::Time::getMillisecondCounterHiRes() + flashMs;
+    repaint();
+    startTimer (static_cast<int> (flashMs) + 10);
+}
+
+void PlayBar::flashMidi()
+{
+    midiLitUntil = juce::Time::getMillisecondCounterHiRes() + flashMs;
     repaint();
     startTimer (static_cast<int> (flashMs) + 10);
 }
@@ -50,7 +62,7 @@ void PlayBar::mouseDown (const juce::MouseEvent&)
     pressed = true;
     if (onPlay)
         onPlay();
-    flash();
+    flashPlay();
 }
 
 void PlayBar::mouseUp (const juce::MouseEvent&)
@@ -79,6 +91,11 @@ void PlayBar::paint (juce::Graphics& g)
     // Play button
     const auto button = juce::Rectangle<float> (buttonDiameter, buttonDiameter)
                             .withCentre ({ bounds.getX() + 12.0f + buttonDiameter * 0.5f, bounds.getCentreY() });
+    if (isPlayLit())
+    {
+        g.setColour (colours::text.withAlpha (0.25f));
+        g.fillEllipse (button.expanded (4.0f));
+    }
     g.setColour (pressed ? colours::text.darker (0.25f) : colours::text);
     g.fillEllipse (button);
     juce::Path triangle;
@@ -105,7 +122,7 @@ void PlayBar::paint (juce::Graphics& g)
     const float labelWidth = textWidth (labelFont, label) + 2.0f;
     const auto labelArea = juce::Rectangle<float> (bounds.getRight() - 24.0f - labelWidth, bounds.getY(), labelWidth, bounds.getHeight());
     const auto dotArea = juce::Rectangle<float> (8.0f, 8.0f).withCentre ({ labelArea.getX() - 10.0f, bounds.getCentreY() });
-    const bool lit = isLit();
+    const bool lit = isMidiLit();
     if (lit)
     {
         g.setColour (dot.withAlpha (0.3f));

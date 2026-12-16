@@ -87,6 +87,7 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     addAndMakeVisible (playBar);
 
     lastHitCount = kickerProcessor.getHitCount();
+    lastMidiNoteCount = kickerProcessor.getMidiNoteCount();
     setSize (width, height);
     startTimerHz (30);
 }
@@ -349,6 +350,11 @@ void KickerAudioProcessorEditor::finishDelete()
 
 void KickerAudioProcessorEditor::timerCallback()
 {
+    syncWithProcessor();
+}
+
+void KickerAudioProcessorEditor::syncWithProcessor()
+{
     // The host can change programs or reload state behind the editor's back, and any knob move marks the preset modified.
     syncPresetBox();
 
@@ -356,7 +362,14 @@ void KickerAudioProcessorEditor::timerCallback()
     if (hits != lastHitCount)
     {
         lastHitCount = hits;
-        playBar.flash();
+        playBar.flashPlay();
         waveform.flashPlayhead();
+    }
+
+    const auto notes = kickerProcessor.getMidiNoteCount();
+    if (notes != lastMidiNoteCount)
+    {
+        lastMidiNoteCount = notes;
+        playBar.flashMidi();
     }
 }

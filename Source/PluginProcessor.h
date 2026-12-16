@@ -44,7 +44,8 @@ public:
     void nextPreset();
     void previousPreset();
     void requestAudition() { auditionRequested.store (true); }
-    uint32_t getHitCount() const { return hitCount.load(); }
+    uint32_t getHitCount() const { return hitCount.load(); }     // every kick: MIDI notes and auditions
+    uint32_t getMidiNoteCount() const { return midiNoteCount.load(); } // note-ons from the host only
     kicker::KickParams currentParams() const { return parameters.read(); }
 
     juce::AudioProcessorValueTreeState state;
@@ -53,6 +54,7 @@ public:
 private:
     std::atomic<bool> auditionRequested { false };
     std::atomic<uint32_t> hitCount { 0 };
+    std::atomic<uint32_t> midiNoteCount { 0 };
 
     kicker::ParameterReader parameters;
     kicker::KickVoice voice;

@@ -118,7 +118,8 @@ juce::String WaveformDisplay::pitchText() const
     if (shownParams.sweepSemitones < 0.05f)
         return "pitch flat";
 
-    return "pitch " + shortNumber (shownParams.sweepSemitones) + juce::String::fromUTF8 (" st \xe2\x86\x92 0 in ")
+    // Time is the exponential decay's time constant: the offset is down to 37 % (not zero) after one τ.
+    return "pitch +" + shortNumber (shownParams.sweepSemitones) + juce::String::fromUTF8 (" st \xc2\xb7 \xcf\x84 ")
          + shortNumber (shownParams.sweepTimeMs) + " ms";
 }
 
