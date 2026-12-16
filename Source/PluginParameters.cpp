@@ -38,7 +38,7 @@ juce::String tailPercentToText (float pct, int)
     if (pct <= 0.0f)
         return "0 %";
     if (pct < 0.1f)
-        return "< 0.1 %";
+        return juce::String (pct) + " %"; // shortest text that reads back as the same value, e.g. "0.05 %"
     if (pct < 9.95f) // anything that would round to "10.0"
         return juce::String (pct, 1) + " %";
     return percentToText (pct, 0);

@@ -435,3 +435,32 @@ TEST_CASE ("Latched parameters apply from the next note")
     REQUIRE_THAT (measureFrequency (next, static_cast<size_t> (0.2 * sampleRate), static_cast<size_t> (0.25 * sampleRate), sampleRate),
                   Catch::Matchers::WithinAbs (90.0, 2.0));
 }
+
+TEST_CASE ("hitLengthMs matches when the voice actually goes silent")
+{
+    constexpr double sampleRate = 48000.0;
+    struct Case { float holdMs, decayMs, tailLevel, tailDecayMs; };
+    const auto c = GENERATE (Case { 0.0f, 280.0f, 0.0f, 600.0f },
+                             Case { 200.0f, 1500.0f, 0.0f, 600.0f },
+                             Case { 200.0f, 1500.0f, 1.0f, 3000.0f },
+                             Case { 50.0f, 400.0f, 0.1f, 2000.0f });
+    CAPTURE (c.holdMs, c.decayMs, c.tailLevel, c.tailDecayMs);
+
+    kicker::KickParams p;
+    p.holdMs = c.holdMs;
+    p.decayMs = c.decayMs;
+    p.tailLevel = c.tailLevel;
+    p.tailDecayMs = c.tailDecayMs;
+
+    kicker::KickVoice voice;
+    voice.prepare (sampleRate);
+    voice.setParams (p);
+    voice.trigger (127);
+    int samples = 0;
+    while (voice.isActive() && samples < static_cast<int> (10.0 * sampleRate))
+    {
+        voice.renderSample();
+        ++samples;
+    }
+    CHECK_THAT (1000.0 * samples / sampleRate, Catch::Matchers::WithinAbs (kicker::hitLengthMs (p), 1.0));
+}

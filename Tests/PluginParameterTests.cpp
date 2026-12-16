@@ -174,8 +174,19 @@ TEST_CASE ("Tail covers 0-100 % with an easy low end, Tail Decay 50 ms to 3 s")
     CHECK (tail->getText (0.0f, 32) == "0 %");
     CHECK (tail->getText (tail->convertTo0to1 (0.4f), 32) == "0.4 %");
     CHECK (tail->getText (tail->convertTo0to1 (2.5f), 32) == "2.5 %");
-    CHECK (tail->getText (tail->convertTo0to1 (0.05f), 32) == "< 0.1 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.05f), 32) == "0.05 %");
     CHECK (tail->getText (1.0e-7f, 32) != "0 %");
+
+    // Every readout of an active tail reads back as an active tail, close to the same value.
+    for (const float normalised : { 1.0e-7f, 1.0e-5f, 1.0e-3f, 0.01f, 0.05f, 0.2f, 0.5f, 1.0f })
+    {
+        const auto text = tail->getText (normalised, 32);
+        const float plain = tail->convertFrom0to1 (normalised);
+        const float readBack = tail->convertFrom0to1 (tail->getValueForText (text));
+        CAPTURE (normalised, plain, text, readBack);
+        CHECK (readBack > 0.0f);
+        CHECK_THAT (readBack, WithinRel (plain, plain < 10.0f ? 0.06f : 0.05f));
+    }
     CHECK_THAT (tail->convertFrom0to1 (tail->getValueForText ("0.4")), WithinAbs (0.4, 1.0e-3));
 
     CHECK_THAT (tailDecay->convertFrom0to1 (0.0f), WithinAbs (50.0, 1.0e-3));
@@ -275,4 +286,32 @@ TEST_CASE ("Host parameters reach the sound")
         const double ratioDb = 20.0 * std::log10 (peak (renderNote (quiet, sampleRate, 0.3)) / peak (renderNote (normal, sampleRate, 0.3)));
         CHECK_THAT (ratioDb, WithinAbs (-12.0, 0.2));
     }
+}
+
+TEST_CASE ("Reported tail length covers the longest possible hit")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    for (const auto* id : { kicker::paramIds::hold, kicker::paramIds::decay, kicker::paramIds::tailLevel,
+                            kicker::paramIds::tailDecay, kicker::paramIds::clickLength })
+        processor.state.getParameter (id)->setValueNotifyingHost (1.0f);
+
+    // Play one maximum-length hit through the processor and find when it last makes a sound.
+    constexpr double sampleRate = 48000.0;
+    const auto out = testing::renderNote (processor, sampleRate, 8.0);
+    size_t lastAudible = 0;
+    for (size_t i = 0; i < out.size(); ++i)
+        if (out[i] != 0.0f)
+            lastAudible = i;
+    const double ringsFor = static_cast<double> (lastAudible + 1) / sampleRate;
+
+    const double reported = processor.getTailLengthSeconds();
+    CAPTURE (ringsFor, reported);
+    CHECK (ringsFor > 5.0);
+    CHECK (reported >= ringsFor);
+    CHECK (reported < ringsFor + 0.2);
+
+    // Constant, so hosts that ask once get the right answer whatever the settings are later.
+    processor.state.getParameter (kicker::paramIds::tailLevel)->setValueNotifyingHost (0.0f);
+    CHECK_THAT (processor.getTailLengthSeconds(), WithinAbs (reported, 0.0));
 }

@@ -67,6 +67,9 @@ private:
 // Time from note-on until the amp envelope is 60 dB down, including Hold and the tail.
 float envelopeLengthMs (const KickParams& params);
 
+// Time from note-on until the voice goes silent (both envelopes below its -100 dB cut-off).
+float hitLengthMs (const KickParams& params);
+
 // Renders one full-velocity kick offline, e.g. for drawing it. Allocates; not for the audio thread.
 std::vector<float> renderKick (const KickParams& params, double sampleRate, int numSamples);
 }

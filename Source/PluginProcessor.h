@@ -24,7 +24,9 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.0; }
+    // How long one hit can ring after its note-on: the longest possible kick, so offline renders
+    // never cut off the last one whatever the settings (and however they are automated).
+    double getTailLengthSeconds() const override;
 
     // Hosts see only the factory presets as programs, so the program list stays the same whatever user
     // presets exist. While a user preset is loaded, the current program reads as 0.

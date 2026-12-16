@@ -183,15 +183,32 @@ float KickVoice::shape (float x) const
     return x;
 }
 
-float envelopeLengthMs (const KickParams& p)
+namespace
 {
+// Time from note-on until the amp envelope is dbDown below full level.
+float ampTimeToMs (const KickParams& p, float dbDown)
+{
+    const float bodyMs = p.holdMs + std::max (p.decayMs, 1.0f) * dbDown / 60.0f;
     if (p.tailLevel <= 0.0f)
-        return p.holdMs + std::max (p.decayMs, 1.0f);
+        return bodyMs;
 
     const float tailDb = 20.0f * std::log10 (std::min (p.tailLevel, 1.0f));
-    if (tailDb <= -60.0f) // the body is 60 dB down before the tail takes over
-        return p.holdMs + std::max (p.decayMs, 1.0f);
-    return p.holdMs + tailStartMs (tailDb, p) + (60.0f + tailDb) / 60.0f * tailDecayTimeMs (p);
+    if (tailDb <= -dbDown) // the body is that far down before the tail takes over
+        return bodyMs;
+    return p.holdMs + tailStartMs (tailDb, p) + (dbDown + tailDb) / 60.0f * tailDecayTimeMs (p);
+}
+}
+
+float envelopeLengthMs (const KickParams& p)
+{
+    return ampTimeToMs (p, 60.0f);
+}
+
+float hitLengthMs (const KickParams& p)
+{
+    // The voice stops once both the amp and the click envelope are below silenceDb.
+    const float clickMs = std::max (p.clickLengthMs, 0.1f) * std::log (dbToGain (-silenceDb)) / 4.0f;
+    return std::max (ampTimeToMs (p, -silenceDb), clickMs);
 }
 
 std::vector<float> renderKick (const KickParams& params, double sampleRate, int numSamples)
