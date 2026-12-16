@@ -32,13 +32,14 @@ juce::String msToText (float ms, int) { return juce::String (ms, ms < 10.0f ? 1 
 juce::String semitonesToText (float st, int) { return juce::String (st, 1) + " st"; }
 juce::String percentToText (float pct, int) { return juce::String (juce::roundToInt (pct)) + " %"; }
 
-// Tail: "0 %" only when the tail is off; small settings show decimals so they never read as off.
+// Tail: "0 %" exactly when the tail is off (below minTailLevel, tested the same way as ParameterReader
+// scales it); an active tail always shows a non-zero plain number that reads back as an active tail.
 juce::String tailPercentToText (float pct, int)
 {
-    if (pct <= 0.0f)
+    if (pct / 100.0f < minTailLevel)
         return "0 %";
     if (pct < 0.1f)
-        return juce::String (pct) + " %"; // shortest text that reads back as the same value, e.g. "0.05 %"
+        return juce::String (pct, 4).trimCharactersAtEnd ("0") + " %"; // "0.01" to "0.0999", never scientific
     if (pct < 9.95f) // anything that would round to "10.0"
         return juce::String (pct, 1) + " %";
     return percentToText (pct, 0);

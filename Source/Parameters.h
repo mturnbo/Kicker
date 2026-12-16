@@ -31,4 +31,10 @@ struct KickParams
     float levelDb = 0.0f;
     float velocitySensitivity = 0.7f; // 0 = velocity ignored, 1 = full range
 };
+
+// Tail levels below 0.01 % (-80 dB) are off: the knob reads "0 %" and the engine skips the tail.
+// The limit sits a hair under 1e-4 so that 0.01 %, typed or after a round trip through the
+// normalised range, stays on.
+inline constexpr float minTailLevel = 0.999e-4f;
+inline bool tailIsOn (const KickParams& p) { return p.tailLevel >= minTailLevel; }
 }

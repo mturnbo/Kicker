@@ -29,7 +29,7 @@ inline std::vector<float> renderForExport (const Settings& settings)
 
     std::vector<float> samples (minSamples);
     voice.render (samples.data(), static_cast<int> (samples.size()));
-    while (settings.params.tailLevel > 0.0f && voice.isActive() && samples.size() < maxSamples)
+    while (tailIsOn (settings.params) && voice.isActive() && samples.size() < maxSamples)
     {
         const auto start = samples.size();
         samples.resize (std::min (start + blockSize, maxSamples));

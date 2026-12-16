@@ -157,12 +157,11 @@ TEST_CASE ("Parameter IDs are stable, with Hold, Tail and Tail Decay added last"
         CHECK (dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (id))->getVersionHint() == hold->getVersionHint());
 }
 
-TEST_CASE ("Tail covers 0-100 % with an easy low end, Tail Decay 50 ms to 3 s")
+TEST_CASE ("Tail covers 0-100 % with an easy low end, and reads 0 % only when off")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     KickerAudioProcessor processor;
     auto* tail = processor.state.getParameter (kicker::paramIds::tailLevel);
-    auto* tailDecay = processor.state.getParameter (kicker::paramIds::tailDecay);
 
     CHECK_THAT (tail->convertFrom0to1 (0.0f), WithinAbs (0.0, 0.0));
     CHECK_THAT (tail->convertFrom0to1 (1.0f), WithinAbs (100.0, 1.0e-3));
@@ -170,25 +169,82 @@ TEST_CASE ("Tail covers 0-100 % with an easy low end, Tail Decay 50 ms to 3 s")
     CHECK_THAT (tail->convertFrom0to1 (0.5f), WithinAbs (15.0, 1.0e-2));                // half the knob is 0-15 %
     CHECK (tail->getText (tail->convertTo0to1 (10.0f), 32) == "10 %");
     CHECK (tail->getText (tail->convertTo0to1 (25.0f), 32) == "25 %");
-    // "0 %" means off; any positive setting reads as on.
+    // "0 %" means off: anything below 0.01 % (-80 dB) is off, in the readout and in the sound.
     CHECK (tail->getText (0.0f, 32) == "0 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.005f), 32) == "0 %");
+    CHECK (tail->getText (1.0e-7f, 32) == "0 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.01f), 32) == "0.01 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.05f), 32) == "0.05 %");
     CHECK (tail->getText (tail->convertTo0to1 (0.4f), 32) == "0.4 %");
     CHECK (tail->getText (tail->convertTo0to1 (2.5f), 32) == "2.5 %");
-    CHECK (tail->getText (tail->convertTo0to1 (0.05f), 32) == "0.05 %");
-    CHECK (tail->getText (1.0e-7f, 32) != "0 %");
-
-    // Every readout of an active tail reads back as an active tail, close to the same value.
-    for (const float normalised : { 1.0e-7f, 1.0e-5f, 1.0e-3f, 0.01f, 0.05f, 0.2f, 0.5f, 1.0f })
+    for (const char* off : { "0", "0 %", "0.0 %", "0.005" })
     {
-        const auto text = tail->getText (normalised, 32);
-        const float plain = tail->convertFrom0to1 (normalised);
-        const float readBack = tail->convertFrom0to1 (tail->getValueForText (text));
-        CAPTURE (normalised, plain, text, readBack);
-        CHECK (readBack > 0.0f);
-        CHECK_THAT (readBack, WithinRel (plain, plain < 10.0f ? 0.06f : 0.05f));
+        CAPTURE (off);
+        CHECK_FALSE (kicker::tailIsOn ({ .tailLevel = tail->convertFrom0to1 (tail->getValueForText (off)) / 100.0f }));
     }
     CHECK_THAT (tail->convertFrom0to1 (tail->getValueForText ("0.4")), WithinAbs (0.4, 1.0e-3));
+}
 
+TEST_CASE ("Every Tail readout is plain, says off only when off, and reads back the same")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* tail = processor.state.getParameter (kicker::paramIds::tailLevel);
+    const auto isOn = [] (float plainPercent) { return kicker::tailIsOn ({ .tailLevel = plainPercent / 100.0f }); };
+
+    // The whole knob, with extra points packed into the bottom sliver where the skew is steepest.
+    std::vector<float> positions;
+    for (int i = 0; i <= 2000; ++i)
+        positions.push_back (static_cast<float> (i) / 2000.0f);
+    for (float n = 1.0e-9f; n < 0.01f; n *= 1.3f)
+        positions.push_back (n);
+
+    int onCount = 0, offCount = 0;
+    for (const float normalised : positions)
+    {
+        const float plain = tail->convertFrom0to1 (normalised);
+        const auto text = tail->getText (normalised, 32);
+        const float readBack = tail->convertFrom0to1 (tail->getValueForText (text));
+        CAPTURE (normalised, plain, text, readBack);
+
+        CHECK_FALSE (text.containsIgnoreCase ("e-"));
+        CHECK_FALSE (text.containsIgnoreCase ("e+"));
+        CHECK ((text == "0 %") == ! isOn (plain));
+        CHECK (isOn (readBack) == isOn (plain));
+        if (isOn (plain))
+        {
+            ++onCount;
+            const float lastDigit = plain < 0.1f ? 1.0e-4f : (plain < 9.95f ? 0.1f : 1.0f);
+            CHECK_THAT (readBack, WithinAbs (plain, 0.5f * lastDigit + 1.0e-5f));
+        }
+        else
+        {
+            ++offCount;
+        }
+    }
+    CHECK (onCount > 1000);
+    CHECK (offCount > 10);
+}
+
+TEST_CASE ("A Tail setting that reads 0 % sounds exactly like Tail off")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor off;
+    const auto reference = testing::renderNote (off, 48000.0, 2.0);
+
+    KickerAudioProcessor sliver;
+    auto* tail = sliver.state.getParameter (kicker::paramIds::tailLevel);
+    tail->setValueNotifyingHost (tail->convertTo0to1 (0.0099f)); // just under the 0.01 % threshold
+    REQUIRE (tail->getCurrentValueAsText() == "0 %");
+    REQUIRE (sliver.currentParams().tailLevel > 0.0f);
+    CHECK (testing::renderNote (sliver, 48000.0, 2.0) == reference);
+}
+
+TEST_CASE ("Tail Decay covers 50 ms to 3 s, centred on 600 ms")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* tailDecay = processor.state.getParameter (kicker::paramIds::tailDecay);
     CHECK_THAT (tailDecay->convertFrom0to1 (0.0f), WithinAbs (50.0, 1.0e-3));
     CHECK_THAT (tailDecay->convertFrom0to1 (1.0f), WithinAbs (3000.0, 1.0e-2));
     CHECK_THAT (tailDecay->convertFrom0to1 (tailDecay->getDefaultValue()), WithinRel (600.0, 1.0e-4));

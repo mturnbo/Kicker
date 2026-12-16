@@ -28,7 +28,7 @@ bool sameParams (const KickParams& a, const KickParams& b)
 
 double WaveformDisplay::lengthSecondsFor (const KickParams& params)
 {
-    if (params.tailLevel <= 0.0f)
+    if (! tailIsOn (params))
         return defaultLengthSeconds;
 
     // Round up to the next 100 ms so the length doesn't jitter while a knob moves.

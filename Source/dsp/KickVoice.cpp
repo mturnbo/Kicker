@@ -73,7 +73,7 @@ void KickVoice::trigger (int midiVelocity)
     current.latched = params;
     current.velocityGain = 1.0f - params.velocitySensitivity * (1.0f - velocity);
     current.noiseState = noiseSeed;
-    if (params.tailLevel > 0.0f)
+    if (tailIsOn (params))
         current.tailDb = 20.0f * std::log10 (std::min (params.tailLevel, 1.0f));
 }
 
@@ -130,7 +130,7 @@ float KickVoice::renderHit (Hit& hit)
     const float attack = std::min (1.0f, tMs / attackMs);
     const float decayTMs = std::max (0.0f, tMs - p.holdMs);
     float ampDb = -60.0f * decayTMs / std::max (p.decayMs, 1.0f);
-    if (p.tailLevel > 0.0f && ampDb < hit.tailDb)
+    if (tailIsOn (p) && ampDb < hit.tailDb)
         ampDb = hit.tailDb - 60.0f * (decayTMs - tailStartMs (hit.tailDb, p)) / tailDecayTimeMs (p);
     const float amp = attack * dbToGain (ampDb);
 
@@ -189,7 +189,7 @@ namespace
 float ampTimeToMs (const KickParams& p, float dbDown)
 {
     const float bodyMs = p.holdMs + std::max (p.decayMs, 1.0f) * dbDown / 60.0f;
-    if (p.tailLevel <= 0.0f)
+    if (! tailIsOn (p))
         return bodyMs;
 
     const float tailDb = 20.0f * std::log10 (std::min (p.tailLevel, 1.0f));
