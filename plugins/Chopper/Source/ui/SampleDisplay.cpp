@@ -14,6 +14,9 @@ constexpr int waveformHeight = 124;
 constexpr int timelineHeight = 28;
 constexpr int loadButtonWidth = 96;
 constexpr int loadButtonHeight = 22;
+constexpr int transportButtonSize = 22;
+constexpr int buttonGap = 6;
+constexpr int midiLightWidth = 56;
 constexpr float minLabelSpacing = 36.0f;
 constexpr float minTickSpacing = 5.0f;
 
@@ -31,6 +34,49 @@ constexpr std::array<TimelineSpacing, 6> spacings { {
     { 0.5, 2.5, 1 },
 } };
 constexpr size_t defaultSpacing = 3;
+}
+
+TransportButton::TransportButton (Kind k)
+    : juce::Button (k == Kind::rewind ? "Rewind to start" : "Play"), kind (k)
+{
+    setTooltip (kind == Kind::rewind ? "Rewind to the start" : "Play the sample from where it was paused");
+}
+
+void TransportButton::setShowsPause (bool shouldShowPause)
+{
+    if (kind != Kind::playPause || shouldShowPause == pauseShown)
+        return;
+    pauseShown = shouldShowPause;
+    setName (pauseShown ? "Pause" : "Play");
+    setTitle (getName());
+    setTooltip (pauseShown ? "Pause (Play continues from here)" : "Play the sample from where it was paused");
+    repaint();
+}
+
+void TransportButton::paintButton (juce::Graphics& g, bool isMouseOverButton, bool isButtonDown)
+{
+    getLookAndFeel().drawButtonBackground (g, *this, {}, isMouseOverButton, isButtonDown);
+
+    const auto icon = getLocalBounds().toFloat().withSizeKeepingCentre (10.0f, 10.0f);
+    g.setColour (isEnabled() ? suite::colours::text : suite::colours::muted.withAlpha (0.5f));
+
+    juce::Path path;
+    if (kind == Kind::rewind)
+    {
+        // |<  a bar and a triangle pointing left
+        path.addRectangle (icon.getX(), icon.getY(), 2.0f, icon.getHeight());
+        path.addTriangle (icon.getRight(), icon.getY(), icon.getRight(), icon.getBottom(), icon.getX() + 2.5f, icon.getCentreY());
+    }
+    else if (pauseShown)
+    {
+        path.addRectangle (icon.getX() + 1.0f, icon.getY(), 3.0f, icon.getHeight());
+        path.addRectangle (icon.getRight() - 4.0f, icon.getY(), 3.0f, icon.getHeight());
+    }
+    else
+    {
+        path.addTriangle (icon.getX() + 1.0f, icon.getY(), icon.getX() + 1.0f, icon.getBottom(), icon.getRight(), icon.getCentreY());
+    }
+    g.fillPath (path);
 }
 
 const juce::String SampleDisplay::emptyPrompt = "Drop a WAV, AIFF, MP3, FLAC or ALAC up to 10 s";
@@ -55,6 +101,28 @@ SampleDisplay::SampleDisplay()
 {
     loadButton.setTooltip ("Choose a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s, or drop one onto the window");
     addAndMakeVisible (loadButton);
+    addAndMakeVisible (rewindButton);
+    addAndMakeVisible (playButton);
+    rewindButton.setEnabled (false);
+    playButton.setEnabled (false);
+}
+
+void SampleDisplay::setPlaying (bool isPlaying)
+{
+    playButton.setShowsPause (isPlaying);
+}
+
+void SampleDisplay::setMidiLit (bool lit)
+{
+    if (lit == midiLit)
+        return;
+    midiLit = lit;
+    repaint (getMidiLightArea());
+}
+
+juce::Rectangle<int> SampleDisplay::getMidiLightArea() const
+{
+    return { rewindButton.getX() - buttonGap - midiLightWidth, rewindButton.getY(), midiLightWidth, transportButtonSize };
 }
 
 void SampleDisplay::setSample (std::shared_ptr<const Sample> newSample)
@@ -62,6 +130,8 @@ void SampleDisplay::setSample (std::shared_ptr<const Sample> newSample)
     if (newSample == sample)
         return;
     sample = std::move (newSample);
+    rewindButton.setEnabled (sample != nullptr);
+    playButton.setEnabled (sample != nullptr);
     rebuildPeaks();
     repaint();
 }
@@ -128,8 +198,10 @@ juce::String SampleDisplay::getDetailText() const
 
 void SampleDisplay::resized()
 {
-    loadButton.setBounds (getWidth() - padding - loadButtonWidth, (topRowHeight - loadButtonHeight) / 2 + 6,
-                          loadButtonWidth, loadButtonHeight);
+    const int buttonY = (topRowHeight - loadButtonHeight) / 2 + 6;
+    loadButton.setBounds (getWidth() - padding - loadButtonWidth, buttonY, loadButtonWidth, loadButtonHeight);
+    playButton.setBounds (loadButton.getX() - buttonGap - transportButtonSize, buttonY, transportButtonSize, transportButtonSize);
+    rewindButton.setBounds (playButton.getX() - buttonGap - transportButtonSize, buttonY, transportButtonSize, transportButtonSize);
     rebuildPeaks();
 }
 
@@ -170,7 +242,18 @@ void SampleDisplay::paint (juce::Graphics& g)
     }
 
     // Top row: file name, details, and any error from the last load.
-    auto row = juce::Rectangle<int> (padding, 6, loadButton.getX() - padding - 12, topRowHeight);
+    // MIDI-in light, left of the transport: lit briefly for each note from the host.
+    {
+        const auto area = getMidiLightArea().toFloat();
+        const auto dot = area.withWidth (8.0f).withSizeKeepingCentre (8.0f, 8.0f);
+        g.setColour (midiLit ? suite::palette::teal : suite::palette::teal.withAlpha (0.25f));
+        g.fillEllipse (dot);
+        g.setColour (midiLit ? suite::colours::text : suite::colours::muted);
+        g.setFont (suite::fonts::ui (11.0f));
+        g.drawText ("MIDI in", area.withTrimmedLeft (13.0f), juce::Justification::centredLeft, false);
+    }
+
+    auto row = juce::Rectangle<int> (padding, 6, getMidiLightArea().getX() - padding - 12, topRowHeight);
     const auto titleFont = suite::fonts::ui (13.0f, suite::fonts::Weight::semiBold);
     const auto title = getTitleText();
     g.setColour (sample != nullptr ? suite::colours::text : suite::colours::muted);

@@ -8,12 +8,14 @@ void SamplePlayer::prepare (double sampleRate) noexcept
     stopNow();
 }
 
-void SamplePlayer::start (float gain) noexcept
+void SamplePlayer::start (float gain, int position) noexcept
 {
     beginFade (main);
     main = Voice {};
     main.active = true;
     main.gain = gain;
+    main.position = juce::jmax (0, position);
+    main.fadeInRemaining = position > 0 ? fadeLength : 0;
 }
 
 void SamplePlayer::stop() noexcept
@@ -57,12 +59,20 @@ void SamplePlayer::renderVoice (Voice& voice, const Sample& sample, juce::AudioB
     {
         const float* source = audio.getReadPointer (juce::jmin (channel, sourceChannels - 1), voice.position);
         float* dest = buffer.getWritePointer (channel, startSample);
+        const float step = voice.gain / static_cast<float> (fadeLength);
         if (voice.fadeRemaining >= 0)
         {
-            const float step = voice.gain / static_cast<float> (fadeLength);
             float gain = step * static_cast<float> (voice.fadeRemaining);
             for (int i = 0; i < count; ++i, gain -= step)
                 dest[i] += source[i] * gain;
+        }
+        else if (voice.fadeInRemaining > 0)
+        {
+            const int ramp = juce::jmin (count, voice.fadeInRemaining);
+            const int done = fadeLength - voice.fadeInRemaining;
+            for (int i = 0; i < ramp; ++i)
+                dest[i] += source[i] * step * static_cast<float> (done + i);
+            juce::FloatVectorOperations::addWithMultiply (dest + ramp, source + ramp, voice.gain, count - ramp);
         }
         else
         {
@@ -71,6 +81,7 @@ void SamplePlayer::renderVoice (Voice& voice, const Sample& sample, juce::AudioB
     }
 
     voice.position += count;
+    voice.fadeInRemaining = juce::jmax (0, voice.fadeInRemaining - count);
     if (voice.fadeRemaining >= 0)
         voice.fadeRemaining -= count;
     if (voice.position >= audio.getNumSamples() || voice.fadeRemaining == 0)

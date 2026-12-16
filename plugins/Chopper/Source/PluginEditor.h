@@ -30,7 +30,6 @@ public:
     // For tests.
     chopper::ui::SampleDisplay& getSampleDisplay() { return display; }
     suite::Header& getHeader() { return header; }
-    suite::PlayBar& getPlayBar() { return playBar; }
     juce::Rectangle<int> getDisplayBounds() const;
 
     // Picks up a new sample or load error from the processor. Called by the timer; public so tests can drive it.
@@ -44,9 +43,8 @@ private:
     suite::SuiteLookAndFeel lookAndFeel;
     suite::Header header;
     chopper::ui::SampleDisplay display;
-    suite::PlayBar playBar;
-    uint32_t lastHitCount = 0;
     uint32_t lastMidiNoteCount = 0;
+    double midiLitUntil = 0.0;
     std::unique_ptr<juce::FileChooser> fileChooser;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopperAudioProcessorEditor)

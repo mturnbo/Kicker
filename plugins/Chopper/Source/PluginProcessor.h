@@ -50,11 +50,14 @@ public:
     // each new sample also does.
     void freeReplacedSamples();
 
-    // Playback. Until the pads arrive, every MIDI note and the Play button play the whole sample one-shot.
+    // Transport for auditioning: Play resumes where Pause left off (or starts at the beginning), Rewind goes back
+    // to the start, playing on if it was playing. The end of the sample stops and goes back to the start.
+    // Until the pads arrive, every MIDI note also plays the whole sample from the start.
     void requestPlay() { playRequested.store (true); }
-    void requestStop() { stopRequested.store (true); }
-    bool isPlaying() const { return playheadSeconds.load() >= 0.0; }
-    double getPlayheadSeconds() const { return playheadSeconds.load(); } // negative while stopped
+    void requestPause() { pauseRequested.store (true); }
+    void requestRewind() { rewindRequested.store (true); }
+    bool isPlaying() const { return playing.load(); }
+    double getPlayheadSeconds() const { return playheadSeconds.load(); } // playing or paused; negative when stopped
     uint32_t getHitCount() const { return hitCount.load(); }           // MIDI notes and Play clicks
     uint32_t getMidiNoteCount() const { return midiNoteCount.load(); } // note-ons from the host only
 
@@ -79,7 +82,11 @@ private:
     chopper::SamplePlayer player;
     const chopper::Sample* playingSample = nullptr;
     std::atomic<bool> playRequested { false };
-    std::atomic<bool> stopRequested { false };
+    std::atomic<bool> pauseRequested { false };
+    std::atomic<bool> rewindRequested { false };
+    std::atomic<bool> playing { false };
+    bool paused = false;
+    int resumePosition = 0; // where Play continues from while paused
     std::atomic<double> playheadSeconds { -1.0 };
     std::atomic<uint32_t> hitCount { 0 };
     std::atomic<uint32_t> midiNoteCount { 0 };

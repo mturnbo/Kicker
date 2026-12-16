@@ -6,15 +6,13 @@ namespace
 // Layout, in plug-in pixels. The pads and segment controls will fill the area under the display.
 const juce::Rectangle<int> headerBounds { 16, 11, 878, 30 };
 const juce::Rectangle<int> displayBounds { 16, 56, 878, 210 };
-const juce::Rectangle<int> playBarBounds { 16, 282, 878, suite::sizes::playBarHeight };
 const juce::Rectangle<int> hintBounds { 16, 610, 878, 30 };
 }
 
 ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor& p)
     : AudioProcessorEditor (&p),
       chopperProcessor (p),
-      header ("CHOPPER", chopper::ui::wordmarkFont(), "v" JucePlugin_VersionString),
-      playBar ("Play", "click to play the whole sample (click again to stop), or send any MIDI note")
+      header ("CHOPPER", chopper::ui::wordmarkFont(), "v" JucePlugin_VersionString)
 {
     setLookAndFeel (&lookAndFeel);
     setWantsKeyboardFocus (false);
@@ -29,17 +27,14 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
     display.getLoadButton().onClick = [this] { chooseFile(); };
     addAndMakeVisible (display);
 
-    playBar.setStripeColours ({ suite::palette::teal, suite::palette::violet, suite::palette::yellow, suite::palette::rose });
-    playBar.setDotColour (suite::palette::teal);
-    playBar.onPlay = [this]
+    display.getPlayButton().onClick = [this]
     {
         if (chopperProcessor.isPlaying())
-            chopperProcessor.requestStop();
+            chopperProcessor.requestPause();
         else
             chopperProcessor.requestPlay();
     };
-    addAndMakeVisible (playBar);
-    lastHitCount = p.getHitCount();
+    display.getRewindButton().onClick = [this] { chopperProcessor.requestRewind(); };
     lastMidiNoteCount = p.getMidiNoteCount();
 
     syncWithProcessor();
@@ -63,7 +58,7 @@ void ChopperAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (suite::colours::muted);
     g.setFont (suite::fonts::ui (11.0f));
-    g.drawText (juce::String::fromUTF8 ("Load sample\xe2\x80\xa6 or drop a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s onto the window"),
+    g.drawText (juce::String::fromUTF8 ("Load sample\xe2\x80\xa6 or drop a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s  \xc2\xb7  Press Play or send any MIDI note to hear it"),
                 hintBounds, juce::Justification::centred);
 }
 
@@ -71,7 +66,6 @@ void ChopperAudioProcessorEditor::resized()
 {
     header.setBounds (headerBounds);
     display.setBounds (displayBounds);
-    playBar.setBounds (playBarBounds);
 }
 
 void ChopperAudioProcessorEditor::chooseFile()
@@ -121,14 +115,13 @@ void ChopperAudioProcessorEditor::syncWithProcessor()
     display.setPlayhead (chopperProcessor.getPlayheadSeconds());
     chopperProcessor.freeReplacedSamples();
 
-    if (const auto hits = chopperProcessor.getHitCount(); hits != lastHitCount)
-    {
-        lastHitCount = hits;
-        playBar.flashPlay();
-    }
+    display.setPlaying (chopperProcessor.isPlaying());
+
+    const double now = juce::Time::getMillisecondCounterHiRes();
     if (const auto notes = chopperProcessor.getMidiNoteCount(); notes != lastMidiNoteCount)
     {
         lastMidiNoteCount = notes;
-        playBar.flashMidi();
+        midiLitUntil = now + 150.0;
     }
+    display.setMidiLit (now < midiLitUntil);
 }

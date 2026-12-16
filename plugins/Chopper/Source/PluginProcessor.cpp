@@ -34,6 +34,9 @@ void ChopperAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     setRateAndBufferSizeDetails (sampleRate, samplesPerBlock);
     player.prepare (sampleRate);
     playingSample = nullptr;
+    paused = false;
+    resumePosition = 0;
+    playing.store (false);
     playheadSeconds.store (-1.0);
 
     const juce::ScopedLock lock (sampleLock);
@@ -71,13 +74,27 @@ void ChopperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     {
         player.stopNow();
         playingSample = current;
+        paused = false;
+        resumePosition = 0;
     }
 
-    if (stopRequested.exchange (false))
-        player.stop();
-    if (playRequested.exchange (false) && current != nullptr)
+    if (rewindRequested.exchange (false))
     {
-        player.start (1.0f);
+        if (player.isPlaying())
+            player.start (player.getGain(), 0);
+        resumePosition = 0;
+    }
+    if (pauseRequested.exchange (false) && player.isPlaying())
+    {
+        resumePosition = player.getPosition();
+        paused = true;
+        player.stop();
+    }
+    if (playRequested.exchange (false) && current != nullptr && ! player.isPlaying())
+    {
+        player.start (1.0f, paused ? resumePosition : 0);
+        paused = false;
+        resumePosition = 0;
         ++hitCount;
     }
 
@@ -95,6 +112,8 @@ void ChopperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         {
             player.render (*current, buffer, position, eventPosition - position);
             player.start (message.getFloatVelocity());
+            paused = false;
+            resumePosition = 0;
         }
         position = eventPosition;
         ++hitCount;
@@ -104,7 +123,13 @@ void ChopperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (current != nullptr)
         player.render (*current, buffer, position, numSamples - position);
 
-    playheadSeconds.store (current != nullptr && player.isPlaying() ? player.getPosition() / current->playbackSampleRate : -1.0);
+    double playhead = -1.0;
+    if (current != nullptr && player.isPlaying())
+        playhead = player.getPosition() / current->playbackSampleRate;
+    else if (current != nullptr && paused)
+        playhead = resumePosition / current->playbackSampleRate;
+    playheadSeconds.store (playhead);
+    playing.store (player.isPlaying());
 }
 
 juce::AudioProcessorEditor* ChopperAudioProcessor::createEditor()
