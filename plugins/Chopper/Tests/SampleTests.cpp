@@ -1,0 +1,202 @@
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
+#include <catch2/matchers/catch_matchers_string.hpp>
+
+#include "PluginProcessor.h"
+#include "TestHelpers.h"
+#include "ui/SampleDisplay.h"
+
+using Catch::Matchers::ContainsSubstring;
+using Catch::Matchers::WithinAbs;
+
+TEST_CASE ("A mono WAV loads with its name, rate and exact audio")
+{
+    testing::TemporaryFolder folder;
+    const auto audio = testing::makeSignal (1, 44100, 44100.0);
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("kick loop.wav"), audio, 44100.0);
+
+    ChopperAudioProcessor processor;
+    REQUIRE (processor.loadFile (file).wasOk());
+
+    const auto sample = processor.getSample();
+    REQUIRE (sample != nullptr);
+    CHECK (sample->fileName == "kick loop.wav");
+    CHECK (sample->originalSampleRate == 44100.0);
+    CHECK_THAT (sample->lengthSeconds(), WithinAbs (1.0, 1.0e-9));
+    CHECK (testing::buffersEqual (sample->original, testing::readAudioFile (file)));
+    for (int i = 0; i < audio.getNumSamples(); i += 97)
+        CHECK_THAT (sample->original.getSample (0, i), WithinAbs (audio.getSample (0, i), 1.0e-4));
+    CHECK (processor.getLoadError().isEmpty());
+}
+
+TEST_CASE ("A stereo 24-bit AIFF loads with both channels")
+{
+    testing::TemporaryFolder folder;
+    const auto audio = testing::makeSignal (2, 24000, 48000.0);
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("break.aiff"), audio, 48000.0, 24);
+
+    ChopperAudioProcessor processor;
+    REQUIRE (processor.loadFile (file).wasOk());
+
+    const auto sample = processor.getSample();
+    REQUIRE (sample != nullptr);
+    CHECK (sample->original.getNumChannels() == 2);
+    CHECK (sample->originalSampleRate == 48000.0);
+    CHECK (testing::buffersEqual (sample->original, testing::readAudioFile (file)));
+}
+
+TEST_CASE ("MP3 files can be decoded on this platform")
+{
+    juce::AudioFormatManager formats;
+    chopper::registerSampleFormats (formats);
+    CHECK (formats.findFormatForFileExtension ("mp3") != nullptr);
+    CHECK (chopper::isSupportedSampleFile (juce::File ("/tmp/loop.mp3")));
+    CHECK (chopper::isSupportedSampleFile (juce::File ("/tmp/LOOP.AIF")));
+    CHECK_FALSE (chopper::isSupportedSampleFile (juce::File ("/tmp/notes.txt")));
+}
+
+TEST_CASE ("A file over 10 s is refused and the loaded sample stays")
+{
+    testing::TemporaryFolder folder;
+    const auto shortFile = testing::writeAudioFile (folder.directory.getChildFile ("short.wav"),
+                                                    testing::makeSignal (1, 22050, 44100.0), 44100.0);
+    const auto longFile = testing::writeAudioFile (folder.directory.getChildFile ("long.wav"),
+                                                   testing::makeSignal (1, 44100 * 10 + 4410, 44100.0), 44100.0);
+
+    ChopperAudioProcessor processor;
+    REQUIRE (processor.loadFile (shortFile).wasOk());
+    const auto before = processor.getSample();
+
+    const auto result = processor.loadFile (longFile);
+    CHECK (result.failed());
+    CHECK_THAT (result.getErrorMessage().toStdString(), ContainsSubstring ("10.1 s") && ContainsSubstring ("up to 10 s"));
+    CHECK (processor.getLoadError() == result.getErrorMessage());
+    CHECK (processor.getSample() == before);
+
+    // The next good load clears the message.
+    REQUIRE (processor.loadFile (shortFile).wasOk());
+    CHECK (processor.getLoadError().isEmpty());
+}
+
+TEST_CASE ("A file of exactly 10 s is accepted")
+{
+    testing::TemporaryFolder folder;
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("ten.wav"),
+                                               testing::makeSignal (2, 441000, 44100.0), 44100.0);
+    ChopperAudioProcessor processor;
+    CHECK (processor.loadFile (file).wasOk());
+}
+
+TEST_CASE ("Unreadable, missing and unsupported files are refused with a message")
+{
+    testing::TemporaryFolder folder;
+    ChopperAudioProcessor processor;
+
+    const auto garbage = folder.directory.getChildFile ("garbage.wav");
+    garbage.replaceWithText ("this is not audio");
+    CHECK (processor.loadFile (garbage).failed());
+    CHECK (processor.getLoadError().isNotEmpty());
+
+    CHECK (processor.loadFile (folder.directory.getChildFile ("missing.wav")).failed());
+
+    const auto text = folder.directory.getChildFile ("notes.txt");
+    text.replaceWithText ("hello");
+    CHECK (processor.loadFile (text).failed());
+
+    CHECK (processor.getSample() == nullptr);
+}
+
+TEST_CASE ("More than two channels are refused")
+{
+    testing::TemporaryFolder folder;
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("surround.wav"),
+                                               testing::makeSignal (3, 4410, 44100.0), 44100.0);
+    ChopperAudioProcessor processor;
+    const auto result = processor.loadFile (file);
+    CHECK (result.failed());
+    CHECK_THAT (result.getErrorMessage().toStdString(), ContainsSubstring ("mono or stereo"));
+}
+
+TEST_CASE ("Resampling scales the length by the rate ratio")
+{
+    const auto audio = testing::makeSignal (2, 44100, 44100.0);
+
+    CHECK (chopper::resample (audio, 44100.0, 48000.0).getNumSamples() == 48000);
+    CHECK (chopper::resample (audio, 44100.0, 96000.0).getNumSamples() == 96000);
+    CHECK (chopper::resample (audio, 44100.0, 22050.0).getNumSamples() == 22050);
+    CHECK (chopper::resample (testing::makeSignal (1, 1001, 44100.0), 44100.0, 48000.0).getNumSamples() == 1090);
+
+    const auto same = chopper::resample (audio, 44100.0, 44100.0);
+    CHECK (testing::buffersEqual (same, audio));
+}
+
+TEST_CASE ("Resampling keeps the waveform in time")
+{
+    // A plain sine at 44.1 kHz resampled to 48 kHz should still line up with the same sine at 48 kHz.
+    constexpr double frequency = 440.0;
+    juce::AudioBuffer<float> sine (1, 44100);
+    for (int i = 0; i < sine.getNumSamples(); ++i)
+        sine.setSample (0, i, static_cast<float> (std::sin (2.0 * juce::MathConstants<double>::pi * frequency * i / 44100.0)));
+
+    const auto out = chopper::resample (sine, 44100.0, 48000.0);
+    double worst = 0.0;
+    for (int i = 100; i < out.getNumSamples() - 100; ++i)
+    {
+        const double expected = std::sin (2.0 * juce::MathConstants<double>::pi * frequency * i / 48000.0);
+        worst = std::max (worst, std::abs (out.getSample (0, i) - expected));
+    }
+    CHECK (worst < 0.002);
+}
+
+TEST_CASE ("The sample is resampled to the host rate, again from the original when the rate changes")
+{
+    testing::TemporaryFolder folder;
+    const auto audio = testing::makeSignal (1, 44100, 44100.0);
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("loop.wav"), audio, 44100.0);
+
+    ChopperAudioProcessor processor;
+    processor.prepareToPlay (48000.0, 512);
+    REQUIRE (processor.loadFile (file).wasOk());
+    CHECK (processor.getSample()->playbackSampleRate == 48000.0);
+    CHECK (processor.getSample()->playback.getNumSamples() == 48000);
+
+    processor.prepareToPlay (96000.0, 512);
+    const auto sample = processor.getSample();
+    CHECK (sample->playbackSampleRate == 96000.0);
+    CHECK (sample->playback.getNumSamples() == 96000);
+    CHECK (testing::buffersEqual (sample->original, testing::readAudioFile (file)));
+
+    processor.prepareToPlay (44100.0, 512);
+    CHECK (testing::buffersEqual (processor.getSample()->playback, sample->original));
+}
+
+TEST_CASE ("Loading on the loader thread sets the sample")
+{
+    testing::TemporaryFolder folder;
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("async.wav"),
+                                               testing::makeSignal (2, 8820, 44100.0), 44100.0);
+    ChopperAudioProcessor processor;
+    processor.loadFileAsync (file);
+    REQUIRE (testing::waitForLoad (processor));
+    REQUIRE (processor.getSample() != nullptr);
+    CHECK (processor.getSample()->fileName == "async.wav");
+}
+
+TEST_CASE ("Timeline: 0.1 s ticks and 0.5 s labels by default, adapted for short and long samples")
+{
+    const auto check = [] (double seconds, float width, double tick, double label)
+    {
+        const auto spacing = chopper::ui::chooseTimelineSpacing (seconds, width);
+        CAPTURE (seconds, width);
+        CHECK_THAT (spacing.tick, WithinAbs (tick, 1.0e-9));
+        CHECK_THAT (spacing.label, WithinAbs (label, 1.0e-9));
+    };
+
+    check (4.21, 846.0f, 0.1, 0.5);
+    check (10.0, 846.0f, 0.1, 0.5);
+    check (1.0, 846.0f, 0.1, 0.5);
+    check (0.8, 846.0f, 0.05, 0.25);
+    check (0.3, 846.0f, 0.02, 0.1);
+    check (0.05, 846.0f, 0.01, 0.05);
+    check (10.0, 300.0f, 0.5, 2.5); // a narrow display spreads the labels out
+}
