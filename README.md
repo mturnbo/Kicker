@@ -8,7 +8,7 @@ Kicker is a kick drum synthesizer instrument (VST3 and Audio Unit) for MacOS, bu
 
 _The Kicker window: preset selector, waveform with pitch sweep, knob panels and the Play pad._
 
-Current version: **0.9.0**. See [CHANGELOG.md](CHANGELOG.md).
+Current version: **0.10.0**. See [CHANGELOG.md](CHANGELOG.md).
 
 ## Build
 
