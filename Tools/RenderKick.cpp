@@ -1,12 +1,10 @@
 // Renders one kick (defaults, or name=value overrides) to a 32-bit float mono WAV, for comparing against reference samples.
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
-#include <cstring>
 #include <fstream>
-#include <string>
 #include <vector>
 
+#include "RenderArgs.h"
 #include "dsp/KickVoice.h"
 
 namespace
@@ -19,38 +17,24 @@ int main (int argc, char** argv)
 {
     if (argc < 2)
     {
-        std::fprintf (stderr, "usage: KickerRender <out.wav> [name=value ...]\n"
-                              "names: sr tune shape decay sweep sweeptime click clicktone clicklength drive drivemode(0-2) tone level\n");
+        std::fputs (kicker::render::usage, stderr);
         return 1;
     }
 
-    uint32_t sampleRate = 44100;
-    kicker::KickParams params;
-
+    kicker::render::Settings settings;
     for (int i = 2; i < argc; ++i)
     {
-        const char* eq = std::strchr (argv[i], '=');
-        if (eq == nullptr)
-            continue;
-
-        const std::string name (argv[i], static_cast<size_t> (eq - argv[i]));
-        const float value = std::strtof (eq + 1, nullptr);
-
-        if (name == "sr") sampleRate = static_cast<uint32_t> (value);
-        else if (name == "tune") params.tuneHz = value;
-        else if (name == "shape") params.shape = value;
-        else if (name == "decay") params.decayMs = value;
-        else if (name == "sweep") params.sweepSemitones = value;
-        else if (name == "sweeptime") params.sweepTimeMs = value;
-        else if (name == "click") params.clickLevel = value;
-        else if (name == "clicktone") params.clickToneHz = value;
-        else if (name == "clicklength") params.clickLengthMs = value;
-        else if (name == "drive") params.drive = value;
-        else if (name == "tone") params.toneHz = value;
-        else if (name == "level") params.levelDb = value;
-        else if (name == "drivemode") params.driveMode = static_cast<kicker::DriveMode> (static_cast<int> (value));
-        else std::fprintf (stderr, "unknown parameter: %s\n", name.c_str());
+        // Stop before writing anything, so a typo can't produce a default kick that looks like a result.
+        if (! kicker::render::applyArgument (argv[i], settings))
+        {
+            std::fprintf (stderr, "unknown or malformed parameter: %s\n", argv[i]);
+            std::fputs (kicker::render::usage, stderr);
+            return 2;
+        }
     }
+
+    const uint32_t sampleRate = settings.sampleRate;
+    const kicker::KickParams& params = settings.params;
 
     kicker::KickVoice voice;
     voice.prepare (sampleRate);
