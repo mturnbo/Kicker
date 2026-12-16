@@ -1,18 +1,26 @@
-# Kicker
+# Neon Spectrum
 
-[![CI](https://github.com/mturnbo/Kicker/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mturnbo/Kicker/actions/workflows/ci.yml)
+[![CI](https://github.com/mturnbo/neon-spectrum/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/mturnbo/neon-spectrum/actions/workflows/ci.yml)
 
-Kicker is a kick drum synthesizer instrument (VST3 and Audio Unit) for MacOS, built with JUCE. It builds kicks from scratch (oscillator, pitch envelope, amp envelope, click/transient, drive) and plays them from MIDI. Every MIDI note plays the same kick.
+Neon Spectrum is a suite of instruments and effects (VST3 and Audio Unit) for macOS, built with JUCE. All plug-ins live in this one repository, share one build, and share the look and code in `modules/`.
 
-![Kicker plugin window](docs/ui-snapshot.png)
+| Plug-in | What it is | Version |
+| --- | --- | --- |
+| [Kicker](plugins/Kicker) | Kick drum synthesizer | 0.10.0 |
 
-_The Kicker window: preset selector, waveform with pitch sweep, knob panels and the Play pad._
+## Layout
 
-Current version: **0.10.0**. See [CHANGELOG.md](CHANGELOG.md).
+```
+CMakeLists.txt      one build for the whole suite
+cmake/              pinned JUCE and Catch2 versions, suite_add_plugin()
+modules/suite_ui/   shared look: theme, fonts, knobs, cards, header, play bar
+plugins/<Name>/     one folder per plug-in, with its own VERSION, CHANGELOG, Source, Tests and docs
+tests/              tests for the shared modules on their own
+```
 
-## Build
+## Building
 
-Requires Xcode and CMake (`brew install cmake`). JUCE 8 and Catch2 are fetched automatically on first configure.
+Requires Xcode and CMake (`brew install cmake`). JUCE 8 and Catch2 are fetched once, automatically, on first configure.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -20,19 +28,15 @@ cmake --build build --config Release -j
 ctest --test-dir build -C Release
 ```
 
-The build copies `Kicker.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `Kicker.component` (Audio Unit, for Logic and other AU hosts) to `~/Library/Audio/Plug-Ins/Components/`. To check the AU, run `auval -v aumu Kckr Mtrn`. A standalone app is at `build/Kicker_artefacts/Release/Standalone/Kicker.app`.
+This builds and tests every plug-in, and copies each one into `~/Library/Audio/Plug-Ins/VST3/` and `~/Library/Audio/Plug-Ins/Components/`. Each plug-in's build output is under `build/plugins/<Name>/`.
 
-To render one kick to a WAV file for listening or analysis: `build/KickerRender /tmp/kick.wav [hold=20 decay=300 tail=0.1 taildecay=1500 ...]`. Run it with no arguments for the list of names; an unknown name stops it with exit status 2 and no file.
+To work on one plug-in, build its targets (`--target Kicker_VST3 Kicker_AU`), or configure only that plug-in with `-DSUITE_PLUGINS=Kicker`.
 
-To regenerate the UI snapshots at 2x scale, run `build/Tests/KickerTests "[snapshot]"`. It writes `/tmp/kicker_ui.png` (Techno Rumble) and `/tmp/kicker_ui_tail.png` (Sub Boom with a long tail); copy them to `docs/ui-snapshot.png` and `docs/ui-snapshot-tail.png`.
+Options: `SUITE_COPY_PLUGINS` (default ON; CI turns it off), `SUITE_BUILD_TESTS` (default ON), `SUITE_LTO_CACHE_DIR` (the ThinLTO link cache) and `SUITE_PLUGINS`.
 
-Presets: click the preset name for the menu. It has the factory presets, your own presets, and Save As…, Rename… and Delete…. Your presets are saved one file each (`<Name>.kickerpreset`) in `~/Library/Audio/Presets/mturnbo/Kicker`. Back up that folder to keep them. A `*` after the preset name means the sound has changed since the preset was loaded or saved. See [docs/presets.md](docs/presets.md).
+## Shared modules
 
-Reference sound analysis: [docs/reference-kicks.md](docs/reference-kicks.md).
-
-## Shared UI (suite_ui)
-
-The look (colours, fonts, knobs, cards and the other controls) lives in a JUCE module at [`modules/suite_ui`](modules/suite_ui), so other instruments and effects can share it unchanged. It knows nothing about Kicker; Kicker's layout, displays and colour choices stay in `Source/`.
+The look (colours, fonts, knobs, cards and the other controls) lives in a JUCE module at [`modules/suite_ui`](modules/suite_ui), so other instruments and effects can share it unchanged. It knows nothing about any one plug-in; each plug-in's layout and displays stay in its own `Source/`.
 
 The module provides:
 - `suite::colours`, `suite::palette` (violet, teal, yellow, orange, rose, blue, green, pink) and `suite::sizes`: the theme values.
@@ -40,10 +44,9 @@ The module provides:
 - `suite::SuiteLookAndFeel`: ring knobs in each control's accent colour, typed-value editors, popup menus, dialogs, scrollbars and tooltips.
 - Components: `Header` (wordmark, `PresetPill`, version), `ModuleCard`, `KnobRow`, `SegmentedControl` (for a choice parameter), `FlowGlyph` (`>` and `+` between cards) and `PlayBar` (play button and MIDI-in light), plus `drawCard()` and `drawLegend()`.
 
-To use it in a new plug-in:
+To use it in a plug-in (the top-level build already adds the module):
 
 ```cmake
-add_subdirectory(path/to/modules/suite_ui)
 target_link_libraries(MyPlugin PRIVATE suite_ui)
 ```
 
@@ -57,27 +60,25 @@ suite::KnobRow cutoff { state, "cutoff", "Cutoff", suite::palette::teal };
 filter.addRow (cutoff, suite::KnobRow::height);    // rows sit 62 px apart
 ```
 
-Give each module of a plug-in its own palette colour, and keep a plug-in's wordmark font in the plug-in. The `SuiteUiStandalone` test builds the module with no Kicker code to keep it independent.
+Give each module of a plug-in its own palette colour, and keep a plug-in's wordmark font in the plug-in. The `SuiteUiStandalone` test in `tests/` builds the module with no plug-in code to keep it independent.
 
-## Versioning
+## Adding a plug-in
 
-Kicker uses [Semantic Versioning](https://semver.org). The version lives in the `VERSION` file, and the build reads it from there for the plug-in bundle and the version shown in the header.
+1. Create `plugins/<Name>/` with a `VERSION` file (start at `0.1.0`), a `CHANGELOG.md`, `Source/` and `Tests/`.
+2. In its `CMakeLists.txt`, call `project(<Name> VERSION ...)` from the `VERSION` file, then `suite_add_plugin(<Name> ...)` with the plug-in's name, formats and a new four-letter `PLUGIN_CODE`. Always use `PLUGIN_MANUFACTURER_CODE Mtrn` and `COMPANY_NAME "mturnbo"`. See `plugins/Kicker/CMakeLists.txt`.
+3. Link `suite_ui` for the shared look. The top-level build picks the folder up automatically.
+4. Add the plug-in to the table above and to CI's validation steps.
 
-To release:
-1. Update `VERSION`.
-2. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new version heading.
-3. Update the version in this README.
-4. After the change is merged, tag main with `vX.Y.Z`.
+Once a plug-in has been released, never change its `PRODUCT_NAME`, `COMPANY_NAME` or `PLUGIN_CODE`. Hosts such as Ableton Live identify a plug-in by them, so a change loses its instances in saved Sets.
 
-Version numbers mean:
-- MAJOR: changes that break saved sets or presets (for example, renamed parameter IDs)
-- MINOR: new features
-- PATCH: fixes
+## Versioning and releases
+
+Each plug-in has its own version in `plugins/<Name>/VERSION` and its own `CHANGELOG.md`, following [Semantic Versioning](https://semver.org). Releases are tagged per plug-in as `<name>/vX.Y.Z`, for example `kicker/v1.0.0`. Kicker's tags up to `v0.10.0` come from before the move to this repository.
 
 ## License
 
-Kicker's own source code is released under the [MIT License](LICENSE).
+The suite's own source code is released under the [MIT License](LICENSE).
 
 Built plug-ins also contain the JUCE framework. JUCE is fetched at build time and isn't part of this repository. It's dual-licensed under the [AGPLv3](https://www.gnu.org/licenses/agpl-3.0.en.html) or the commercial [JUCE 8 licence](https://juce.com/legal/juce-8-licence/), so a distributed binary has to satisfy one of those two.
 
-The bundled fonts are under the SIL Open Font License 1.1: Racing Sans One ([licence](Resources/Fonts/OFL.txt)), Inter ([licence](modules/suite_ui/fonts/Inter-OFL.txt)) and JetBrains Mono ([licence](modules/suite_ui/fonts/JetBrainsMono-OFL.txt)).
+Bundled fonts are under the SIL Open Font License 1.1; each font's licence sits next to it.

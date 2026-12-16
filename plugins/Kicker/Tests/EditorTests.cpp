@@ -415,7 +415,7 @@ TEST_CASE ("Waveform labels describe the pitch sweep, the click and the shown le
 TEST_CASE ("suite_ui knows nothing about Kicker")
 {
     // The module must work unchanged in other plug-ins: no Kicker headers, names or parameter IDs.
-    const juce::File module (juce::String (KICKER_SOURCE_DIR) + "/modules/suite_ui");
+    const juce::File module (juce::String (SUITE_SOURCE_DIR) + "/modules/suite_ui");
     REQUIRE (module.isDirectory());
 
     const auto files = module.findChildFiles (juce::File::findFiles, true, "*.h;*.cpp;*.txt");

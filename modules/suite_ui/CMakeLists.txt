@@ -1,5 +1,5 @@
-# The suite_ui JUCE module plus its embedded fonts. A plug-in uses it with:
-#   add_subdirectory(path/to/modules/suite_ui)
+# The suite_ui JUCE module plus its embedded fonts. The top-level CMakeLists.txt adds it once for every
+# plug-in; a plug-in uses it with:
 #   target_link_libraries(MyPlugin PRIVATE suite_ui)
 
 juce_add_module("${CMAKE_CURRENT_SOURCE_DIR}")

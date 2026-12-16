@@ -62,8 +62,8 @@ jobs:
           -DFETCHCONTENT_BASE_DIR="${{ github.workspace }}/.deps"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache
           -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
-          -DKICKER_LTO_CACHE_DIR="${{ github.workspace }}/.lto-cache"
-          -DKICKER_COPY_PLUGIN=OFF
+          -DSUITE_LTO_CACHE_DIR="${{ github.workspace }}/.lto-cache"
+          -DSUITE_COPY_PLUGINS=OFF
 
       - name: Build
         run: |
@@ -85,12 +85,12 @@ jobs:
           --strictness-level 5
           --validate-in-process
           --output-dir pluginval-logs
-          --validate build/Kicker_artefacts/Release/VST3/Kicker.vst3
+          --validate build/plugins/Kicker/Kicker_artefacts/Release/VST3/Kicker.vst3
 
       - name: Install AU for auval
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R build/Kicker_artefacts/Release/AU/Kicker.component ~/Library/Audio/Plug-Ins/Components/
+          cp -R build/plugins/Kicker/Kicker_artefacts/Release/AU/Kicker.component ~/Library/Audio/Plug-Ins/Components/
           killall -9 AudioComponentRegistrar || true
 
       - name: Validate AU with auval
@@ -106,8 +106,8 @@ jobs:
 
       - name: Zip plug-ins
         run: |
-          ditto -c -k --keepParent build/Kicker_artefacts/Release/VST3/Kicker.vst3 Kicker.vst3.zip
-          ditto -c -k --keepParent build/Kicker_artefacts/Release/AU/Kicker.component Kicker.component.zip
+          ditto -c -k --keepParent build/plugins/Kicker/Kicker_artefacts/Release/VST3/Kicker.vst3 Kicker.vst3.zip
+          ditto -c -k --keepParent build/plugins/Kicker/Kicker_artefacts/Release/AU/Kicker.component Kicker.component.zip
 
       - name: Upload VST3
         uses: actions/upload-artifact@v4
