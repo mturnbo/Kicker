@@ -20,6 +20,7 @@ constexpr float minTickSpacing = 5.0f;
 const juce::Colour waveformColour = suite::colours::text.withAlpha (0.72f);
 const juce::Colour errorColour = suite::palette::rose;
 const juce::Colour hoverColour = suite::palette::violet;
+const juce::Colour playheadColour = suite::palette::teal;
 
 constexpr std::array<TimelineSpacing, 6> spacings { {
     { 0.01, 0.05, 2 },
@@ -87,6 +88,14 @@ void SampleDisplay::setDragHover (bool hovering)
         return;
     dragHover = hovering;
     repaint();
+}
+
+void SampleDisplay::setPlayhead (double seconds)
+{
+    if (juce::exactlyEqual (seconds, playhead))
+        return;
+    playhead = seconds;
+    repaint (getWaveformArea().expanded (2, 0));
 }
 
 juce::Rectangle<int> SampleDisplay::getWaveformArea() const
@@ -234,6 +243,13 @@ void SampleDisplay::paintWaveform (juce::Graphics& g, juce::Rectangle<int> area)
         const float top = centre - juce::jlimit (-1.0f, 1.0f, high) * halfHeight;
         const float bottom = centre - juce::jlimit (-1.0f, 1.0f, low) * halfHeight;
         g.fillRect (static_cast<float> (area.getX()) + static_cast<float> (column), top, 1.0f, juce::jmax (1.0f, bottom - top));
+    }
+
+    if (playhead >= 0.0 && sample != nullptr)
+    {
+        const float x = static_cast<float> (area.getX()) + static_cast<float> (playhead / sample->lengthSeconds()) * static_cast<float> (area.getWidth());
+        g.setColour (playheadColour);
+        g.fillRect (x - 0.5f, static_cast<float> (area.getY()), 2.0f, static_cast<float> (area.getHeight()));
     }
 }
 

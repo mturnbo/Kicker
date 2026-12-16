@@ -32,6 +32,7 @@ target_sources(Chopper
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/Sample.cpp
+        Source/SamplePlayer.cpp
         Source/ui/ChopperTheme.cpp
         Source/ui/SampleDisplay.cpp
 )

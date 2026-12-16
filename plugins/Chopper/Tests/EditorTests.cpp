@@ -122,6 +122,46 @@ TEST_CASE ("Write editor snapshots", "[.snapshot]")
     write ("/tmp/chopper_ui_empty_error.png");
     REQUIRE (f.processor.loadFile (f.writeFile ("amen_120.wav", 4.21, 2)).wasOk());
     write ("/tmp/chopper_ui.png");
+    f.processor.prepareToPlay (44100.0, 256);
+    f.processor.requestPlay();
+    juce::AudioBuffer<float> buffer (2, 256);
+    juce::MidiBuffer midi;
+    for (int i = 0; i < 300; ++i)
+        f.processor.processBlock (buffer, midi);
+    write ("/tmp/chopper_ui_playing.png");
     f.processor.loadFile (f.writeFile ("long_pad.wav", 12.0));
     write ("/tmp/chopper_ui_error.png");
+}
+
+TEST_CASE ("The Play bar plays and stops the sample, and the waveform shows a playhead")
+{
+    EditorFixture f;
+    f.processor.prepareToPlay (44100.0, 256);
+    REQUIRE (f.processor.loadFile (f.writeFile ("loop.wav", 2.0)).wasOk());
+    auto& bar = f.editor->getPlayBar();
+    CHECK (bar.getBounds().getX() == f.editor->getDisplayBounds().getX());
+    CHECK (bar.getBounds().getRight() == f.editor->getDisplayBounds().getRight());
+    CHECK (bar.getY() > f.editor->getDisplayBounds().getBottom());
+
+    juce::AudioBuffer<float> buffer (2, 256);
+    juce::MidiBuffer noMidi;
+    bar.onPlay();
+    f.processor.processBlock (buffer, noMidi);
+    f.editor->syncWithProcessor();
+    CHECK (f.processor.isPlaying());
+    CHECK (bar.isPlayLit());
+    CHECK_FALSE (bar.isMidiLit());
+    CHECK (f.editor->getSampleDisplay().getPlayhead() > 0.0);
+
+    bar.onPlay(); // a second click stops
+    f.processor.processBlock (buffer, noMidi);
+    f.editor->syncWithProcessor();
+    CHECK_FALSE (f.processor.isPlaying());
+    CHECK (f.editor->getSampleDisplay().getPlayhead() < 0.0);
+
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, 0.8f), 10);
+    f.processor.processBlock (buffer, midi);
+    f.editor->syncWithProcessor();
+    CHECK (bar.isMidiLit());
 }

@@ -29,6 +29,8 @@ public:
     void setError (const juce::String&);
     void setLoading (bool);
     void setDragHover (bool);
+    void setPlayhead (double seconds); // negative hides it
+    double getPlayhead() const { return playhead; }
 
     juce::TextButton& getLoadButton() { return loadButton; }
     const std::vector<std::pair<float, float>>& getPeaks() const { return peaks; }
@@ -55,5 +57,6 @@ private:
     juce::String error;
     bool loading = false;
     bool dragHover = false;
+    double playhead = -1.0;
 };
 }

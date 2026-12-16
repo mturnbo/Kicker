@@ -6,13 +6,15 @@ namespace
 // Layout, in plug-in pixels. The pads and segment controls will fill the area under the display.
 const juce::Rectangle<int> headerBounds { 16, 11, 878, 30 };
 const juce::Rectangle<int> displayBounds { 16, 56, 878, 210 };
+const juce::Rectangle<int> playBarBounds { 16, 282, 878, suite::sizes::playBarHeight };
 const juce::Rectangle<int> hintBounds { 16, 610, 878, 30 };
 }
 
 ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor& p)
     : AudioProcessorEditor (&p),
       chopperProcessor (p),
-      header ("CHOPPER", chopper::ui::wordmarkFont(), "v" JucePlugin_VersionString)
+      header ("CHOPPER", chopper::ui::wordmarkFont(), "v" JucePlugin_VersionString),
+      playBar ("Play", "click to play the whole sample (click again to stop), or send any MIDI note")
 {
     setLookAndFeel (&lookAndFeel);
     setWantsKeyboardFocus (false);
@@ -26,6 +28,19 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
 
     display.getLoadButton().onClick = [this] { chooseFile(); };
     addAndMakeVisible (display);
+
+    playBar.setStripeColours ({ suite::palette::teal, suite::palette::violet, suite::palette::yellow, suite::palette::rose });
+    playBar.setDotColour (suite::palette::teal);
+    playBar.onPlay = [this]
+    {
+        if (chopperProcessor.isPlaying())
+            chopperProcessor.requestStop();
+        else
+            chopperProcessor.requestPlay();
+    };
+    addAndMakeVisible (playBar);
+    lastHitCount = p.getHitCount();
+    lastMidiNoteCount = p.getMidiNoteCount();
 
     syncWithProcessor();
     setSize (width, height);
@@ -56,6 +71,7 @@ void ChopperAudioProcessorEditor::resized()
 {
     header.setBounds (headerBounds);
     display.setBounds (displayBounds);
+    playBar.setBounds (playBarBounds);
 }
 
 void ChopperAudioProcessorEditor::chooseFile()
@@ -102,4 +118,17 @@ void ChopperAudioProcessorEditor::syncWithProcessor()
     display.setSample (chopperProcessor.getSample());
     display.setError (chopperProcessor.getLoadError());
     display.setLoading (chopperProcessor.isLoading());
+    display.setPlayhead (chopperProcessor.getPlayheadSeconds());
+    chopperProcessor.freeReplacedSamples();
+
+    if (const auto hits = chopperProcessor.getHitCount(); hits != lastHitCount)
+    {
+        lastHitCount = hits;
+        playBar.flashPlay();
+    }
+    if (const auto notes = chopperProcessor.getMidiNoteCount(); notes != lastMidiNoteCount)
+    {
+        lastMidiNoteCount = notes;
+        playBar.flashMidi();
+    }
 }

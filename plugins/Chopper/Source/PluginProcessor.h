@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Sample.h"
+#include "SampleHandoff.h"
+#include "SamplePlayer.h"
 
 class ChopperAudioProcessor : public juce::AudioProcessor
 {
@@ -44,6 +46,17 @@ public:
 
     std::shared_ptr<const chopper::Sample> getSample() const;
     juce::String getLoadError() const;
+    // Frees samples that were replaced once the audio thread has let go of them. The editor calls it on its timer;
+    // each new sample also does.
+    void freeReplacedSamples();
+
+    // Playback. Until the pads arrive, every MIDI note and the Play button play the whole sample one-shot.
+    void requestPlay() { playRequested.store (true); }
+    void requestStop() { stopRequested.store (true); }
+    bool isPlaying() const { return playheadSeconds.load() >= 0.0; }
+    double getPlayheadSeconds() const { return playheadSeconds.load(); } // negative while stopped
+    uint32_t getHitCount() const { return hitCount.load(); }           // MIDI notes and Play clicks
+    uint32_t getMidiNoteCount() const { return midiNoteCount.load(); } // note-ons from the host only
 
     juce::AudioFormatManager formats;
 
@@ -55,10 +68,21 @@ private:
     juce::ThreadPool loader { juce::ThreadPoolOptions().withThreadName ("Chopper loader").withNumberOfThreads (1) };
     std::atomic<int> pendingLoads { 0 };
 
-    // Read and written on the message and loader threads only; the audio thread doesn't play the sample yet.
+    // Guards the members below, on the message and loader threads. The audio thread never takes it: it gets
+    // the sample from the handoff.
     juce::CriticalSection sampleLock;
     std::shared_ptr<const chopper::Sample> sample;
     juce::String loadError;
+    chopper::SampleHandoff handoff;
+
+    // Audio thread.
+    chopper::SamplePlayer player;
+    const chopper::Sample* playingSample = nullptr;
+    std::atomic<bool> playRequested { false };
+    std::atomic<bool> stopRequested { false };
+    std::atomic<double> playheadSeconds { -1.0 };
+    std::atomic<uint32_t> hitCount { 0 };
+    std::atomic<uint32_t> midiNoteCount { 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopperAudioProcessor)
 };
