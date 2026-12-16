@@ -92,7 +92,7 @@ TEST_CASE ("Each preset sets exactly its values and defaults elsewhere")
     }
 }
 
-TEST_CASE ("Factory presets keep Hold at 0, so they sound as before Hold was added")
+TEST_CASE ("Factory presets keep Hold at 0 and the tail off, so they sound as before")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     KickerAudioProcessor processor;
@@ -102,6 +102,7 @@ TEST_CASE ("Factory presets keep Hold at 0, so they sound as before Hold was add
         processor.presets.load (index);
         CAPTURE (processor.presets.currentName());
         CHECK (processor.state.getRawParameterValue (kicker::paramIds::hold)->load() == 0.0f);
+        CHECK (processor.state.getRawParameterValue (kicker::paramIds::tailLevel)->load() == 0.0f);
     }
 }
 

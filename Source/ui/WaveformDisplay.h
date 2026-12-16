@@ -9,13 +9,17 @@
 
 namespace kicker::ui
 {
-// Draws the first 600 ms of the kick for the current settings, plus its pitch sweep.
+// Draws the kick for the current settings, plus its pitch sweep. It shows the first 600 ms, or with the
+// tail on, enough to reach -60 dB (up to 3.5 s).
 // The kick is rendered on the message thread with a private KickVoice; the audio thread is never touched.
 class WaveformDisplay : public juce::Component, private juce::Timer
 {
 public:
     static constexpr double renderSampleRate = 48000.0; // full audio band, for the spectrum display
-    static constexpr double lengthSeconds = 0.6;
+    static constexpr double defaultLengthSeconds = 0.6;
+    static constexpr double maxLengthSeconds = 3.5;
+    static double lengthSecondsFor (const KickParams& params);
+    double getLengthSeconds() const { return lengthSeconds; }
 
     explicit WaveformDisplay (std::function<KickParams()> readParams);
 
@@ -41,5 +45,6 @@ private:
     int renderCount = 0;
     double playheadStart = -1.0;
     std::vector<float> waveform;
+    double lengthSeconds = defaultLengthSeconds;
 };
 }

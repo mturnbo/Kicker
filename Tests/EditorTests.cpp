@@ -47,7 +47,7 @@ TEST_CASE ("Every parameter has exactly one knob attached to it")
     for (auto* parameter : f.processor.getParameters())
         parameterIds.insert (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
 
-    CHECK (f.editor->getKnobs().size() == 14);
+    CHECK (f.editor->getKnobs().size() == 16);
     CHECK (knobIds == parameterIds);
 }
 
@@ -108,7 +108,7 @@ TEST_CASE ("Preset buttons and menu change the preset")
     CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (57.0, 1.0e-3));
 }
 
-TEST_CASE ("Hold sits next to Decay and every knob fits the window without overlapping")
+TEST_CASE ("Envelope knobs run Hold, Decay, Tail, Tail Decay, and every knob fits without overlapping")
 {
     EditorFixture f;
     const auto& knobs = f.editor->getKnobs();
@@ -124,13 +124,22 @@ TEST_CASE ("Hold sits next to Decay and every knob fits the window without overl
     const auto* decay = find (kicker::paramIds::decay);
     REQUIRE (hold != nullptr);
     REQUIRE (decay != nullptr);
+    const auto* tail = find (kicker::paramIds::tailLevel);
+    const auto* tailDecay = find (kicker::paramIds::tailDecay);
+    REQUIRE (tail != nullptr);
+    REQUIRE (tailDecay != nullptr);
     CHECK (hold->getY() == decay->getY());
     CHECK (hold->getRight() == decay->getX());
+    CHECK (decay->getRight() == tail->getX());
+    CHECK (tail->getRight() == tailDecay->getX());
+    CHECK (tailDecay->getY() == decay->getY());
+    CHECK (f.editor->getLocalBounds().contains (f.editor->getPlayPad().getBounds()));
 
     for (size_t i = 0; i < knobs.size(); ++i)
     {
         CAPTURE (knobs[i]->getParameterId());
         CHECK (f.editor->getLocalBounds().contains (knobs[i]->getBounds()));
+        CHECK (knobs[i]->getValueLabel().getWidth() >= 52);
         CHECK_FALSE (knobs[i]->getBounds().intersects (f.editor->getPlayPad().getBounds()));
         for (size_t j = i + 1; j < knobs.size(); ++j)
             CHECK_FALSE (knobs[i]->getBounds().intersects (knobs[j]->getBounds()));
@@ -158,6 +167,43 @@ TEST_CASE ("Waveform display renders 600 ms of the current kick")
     for (const float v : display.getWaveform())
         quietPeak = std::max (quietPeak, std::abs (v));
     CHECK_THAT (20.0 * std::log10 (quietPeak / peak), WithinAbs (-24.0, 0.5));
+}
+
+TEST_CASE ("Waveform shows 600 ms with the tail off and stretches to fit a tail")
+{
+    EditorFixture f;
+    auto& display = f.editor->getWaveformDisplay();
+    const double sr = kicker::ui::WaveformDisplay::renderSampleRate;
+    CHECK_THAT (display.getLengthSeconds(), WithinAbs (0.6, 1.0e-9));
+
+    auto set = [&f] (const char* id, float plain)
+    {
+        auto* parameter = f.processor.state.getParameter (id);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (plain));
+    };
+    set (kicker::paramIds::tailLevel, 10.0f);   // -20 dB, reached 93 ms into the 280 ms Decay
+    set (kicker::paramIds::tailDecay, 1500.0f); // then 40 dB more over 1000 ms
+    const auto preparesBefore = f.editor->getSpectrumDisplay().getPrepareCount();
+    display.refreshNow();
+
+    CHECK_THAT (display.getLengthSeconds(), WithinAbs (1.1, 1.0e-9));
+    CHECK (display.getWaveform().size() == static_cast<size_t> (sr * 1.1));
+    CHECK (f.editor->getSpectrumDisplay().getPrepareCount() > preparesBefore);
+
+    // The tail is still audible at 600 ms, where the plain kick has long gone.
+    const auto& wave = display.getWaveform();
+    float late = 0.0f;
+    for (auto i = static_cast<size_t> (0.6 * sr); i < static_cast<size_t> (0.65 * sr); ++i)
+        late = std::max (late, std::abs (wave[i]));
+    CHECK (late > 0.01f);
+
+    // The longest possible kick (200 ms Hold, all tail over 3 s) fits within the cap.
+    set (kicker::paramIds::tailLevel, 100.0f);
+    set (kicker::paramIds::tailDecay, 3000.0f);
+    set (kicker::paramIds::hold, 200.0f);
+    display.refreshNow();
+    CHECK (display.getLengthSeconds() <= kicker::ui::WaveformDisplay::maxLengthSeconds);
+    CHECK_THAT (display.getLengthSeconds(), WithinAbs (3.2, 1.0e-9));
 }
 
 TEST_CASE ("Waveform and spectrum redraw when Hold changes")

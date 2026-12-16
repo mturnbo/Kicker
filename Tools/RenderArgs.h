@@ -10,7 +10,7 @@
 namespace kicker::render
 {
 inline constexpr auto usage = "usage: KickerRender <out.wav> [name=value ...]\n"
-                              "names: sr tune shape hold decay sweep sweeptime click clicktone clicklength drive "
+                              "names: sr tune shape hold decay tail(0-1) taildecay sweep sweeptime click clicktone clicklength drive "
                               "drivemode(0-2) tone level\n";
 
 struct Settings
@@ -41,6 +41,8 @@ inline bool applyArgument (const std::string& argument, Settings& settings)
     else if (name == "shape") p.shape = value;
     else if (name == "hold") p.holdMs = value;
     else if (name == "decay") p.decayMs = value;
+    else if (name == "tail") p.tailLevel = value;
+    else if (name == "taildecay") p.tailDecayMs = value;
     else if (name == "sweep") p.sweepSemitones = value;
     else if (name == "sweeptime") p.sweepTimeMs = value;
     else if (name == "click") p.clickLevel = value;

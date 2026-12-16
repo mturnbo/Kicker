@@ -45,7 +45,7 @@ TEST_CASE ("Parameter defaults match KickParams")
     KickerAudioProcessor processor;
     const kicker::KickParams defaults;
 
-    REQUIRE (processor.getParameters().size() == 14);
+    REQUIRE (processor.getParameters().size() == 16);
 
     CHECK_THAT (getParameter (processor, kicker::paramIds::tune), WithinRel (defaults.tuneHz, 1.0e-4f));
     CHECK_THAT (getParameter (processor, kicker::paramIds::shape), WithinAbs (defaults.shape * 100.0f, 1.0e-4));
@@ -61,6 +61,8 @@ TEST_CASE ("Parameter defaults match KickParams")
     CHECK_THAT (getParameter (processor, kicker::paramIds::level), WithinAbs (defaults.levelDb, 1.0e-4));
     CHECK_THAT (getParameter (processor, kicker::paramIds::velSens), WithinRel (defaults.velocitySensitivity * 100.0f, 1.0e-4f));
     CHECK_THAT (getParameter (processor, kicker::paramIds::hold), WithinAbs (defaults.holdMs, 0.0));
+    CHECK_THAT (getParameter (processor, kicker::paramIds::tailLevel), WithinAbs (defaults.tailLevel * 100.0f, 0.0));
+    CHECK_THAT (getParameter (processor, kicker::paramIds::tailDecay), WithinRel (defaults.tailDecayMs, 1.0e-4f));
 
     // Host default (normalised) must round-trip to the same plain value.
     for (auto* parameter : processor.getParameters())
@@ -116,6 +118,8 @@ TEST_CASE ("State round-trips through save and load")
     setParameter (original, kicker::paramIds::level, -6.0f);
     setParameter (original, kicker::paramIds::velSens, 0.0f);
     setParameter (original, kicker::paramIds::hold, 75.0f);
+    setParameter (original, kicker::paramIds::tailLevel, 12.0f);
+    setParameter (original, kicker::paramIds::tailDecay, 1800.0f);
 
     juce::MemoryBlock saved;
     original.getStateInformation (saved);
@@ -132,13 +136,14 @@ TEST_CASE ("State round-trips through save and load")
     }
 }
 
-TEST_CASE ("Parameter IDs are stable, with Hold added last")
+TEST_CASE ("Parameter IDs are stable, with Hold, Tail and Tail Decay added last")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     KickerAudioProcessor processor;
 
     const juce::StringArray expected { "tune", "shape", "decay", "sweep", "sweepTime", "clickLevel", "clickTone",
-                                       "clickLength", "drive", "driveMode", "tone", "level", "velSens", "hold" };
+                                       "clickLength", "drive", "driveMode", "tone", "level", "velSens", "hold",
+                                       "tailLevel", "tailDecay" };
     juce::StringArray ids;
     for (auto* parameter : processor.getParameters())
         ids.add (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
@@ -148,6 +153,27 @@ TEST_CASE ("Parameter IDs are stable, with Hold added last")
     auto* hold = dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (kicker::paramIds::hold));
     auto* tune = dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (kicker::paramIds::tune));
     CHECK (hold->getVersionHint() > tune->getVersionHint());
+    for (const auto* id : { kicker::paramIds::tailLevel, kicker::paramIds::tailDecay })
+        CHECK (dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (id))->getVersionHint() == hold->getVersionHint());
+}
+
+TEST_CASE ("Tail covers 0-100 % with an easy low end, Tail Decay 50 ms to 3 s")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* tail = processor.state.getParameter (kicker::paramIds::tailLevel);
+    auto* tailDecay = processor.state.getParameter (kicker::paramIds::tailDecay);
+
+    CHECK_THAT (tail->convertFrom0to1 (0.0f), WithinAbs (0.0, 0.0));
+    CHECK_THAT (tail->convertFrom0to1 (1.0f), WithinAbs (100.0, 1.0e-3));
+    CHECK_THAT (tail->convertFrom0to1 (tail->getDefaultValue()), WithinAbs (0.0, 0.0)); // off
+    CHECK_THAT (tail->convertFrom0to1 (0.5f), WithinAbs (15.0, 1.0e-2));                // half the knob is 0-15 %
+    CHECK (tail->getText (tail->convertTo0to1 (10.0f), 32) == "10 %");
+
+    CHECK_THAT (tailDecay->convertFrom0to1 (0.0f), WithinAbs (50.0, 1.0e-3));
+    CHECK_THAT (tailDecay->convertFrom0to1 (1.0f), WithinAbs (3000.0, 1.0e-2));
+    CHECK_THAT (tailDecay->convertFrom0to1 (tailDecay->getDefaultValue()), WithinRel (600.0, 1.0e-4));
+    CHECK_THAT (tailDecay->convertFrom0to1 (0.5f), WithinRel (600.0, 1.0e-4));
 }
 
 TEST_CASE ("Hold covers 0 to 200 ms, defaults to 0 and is easy to set short")
@@ -164,7 +190,7 @@ TEST_CASE ("Hold covers 0 to 200 ms, defaults to 0 and is easy to set short")
     CHECK_THAT (hold->convertFrom0to1 (hold->getValueForText ("120")), WithinAbs (120.0, 1.0e-2));
 }
 
-TEST_CASE ("State saved before Hold existed loads with Hold at 0")
+TEST_CASE ("State saved before Hold and Tail existed loads with them off")
 {
     juce::ScopedJuceInitialiser_GUI juce;
 
@@ -173,21 +199,28 @@ TEST_CASE ("State saved before Hold existed loads with Hold at 0")
     juce::MemoryBlock saved;
     older.getStateInformation (saved);
 
-    // Remove Hold from the saved XML, as a session saved by 0.10.0 or earlier would be.
+    // Remove the newer parameters from the saved XML, as a session saved by 0.10.0 or earlier would be.
     auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), static_cast<int> (saved.getSize()));
     REQUIRE (xml != nullptr);
-    auto* holdElement = xml->getChildByAttribute ("id", kicker::paramIds::hold);
-    REQUIRE (holdElement != nullptr);
-    xml->removeChildElement (holdElement, true);
-    REQUIRE (xml->getChildByAttribute ("id", kicker::paramIds::hold) == nullptr);
+    for (const auto* id : { kicker::paramIds::hold, kicker::paramIds::tailLevel, kicker::paramIds::tailDecay })
+    {
+        auto* element = xml->getChildByAttribute ("id", id);
+        REQUIRE (element != nullptr);
+        xml->removeChildElement (element, true);
+        REQUIRE (xml->getChildByAttribute ("id", id) == nullptr);
+    }
     juce::MemoryBlock oldState;
     juce::AudioProcessor::copyXmlToBinary (*xml, oldState);
 
     KickerAudioProcessor restored;
     setParameter (restored, kicker::paramIds::hold, 120.0f);
+    setParameter (restored, kicker::paramIds::tailLevel, 40.0f);
+    setParameter (restored, kicker::paramIds::tailDecay, 2500.0f);
     restored.setStateInformation (oldState.getData(), static_cast<int> (oldState.getSize()));
 
     CHECK_THAT (getParameter (restored, kicker::paramIds::hold), WithinAbs (0.0, 0.0));
+    CHECK_THAT (getParameter (restored, kicker::paramIds::tailLevel), WithinAbs (0.0, 0.0));
+    CHECK_THAT (getParameter (restored, kicker::paramIds::tailDecay), WithinRel (600.0, 1.0e-4));
     CHECK_THAT (getParameter (restored, kicker::paramIds::decay), WithinAbs (650.0, 1.0e-2));
 }
 

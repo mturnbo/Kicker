@@ -69,6 +69,116 @@ std::vector<float> renderWithHold (float holdMs, double sampleRate)
 }
 }
 
+namespace
+{
+kicker::KickParams tailTestParams (float tailLevel, float tailDecayMs)
+{
+    kicker::KickParams params;
+    params.clickLevel = 0.0f;
+    params.drive = 0.0f;
+    params.driveMode = kicker::DriveMode::hard; // linear below clipping, so levels read directly
+    params.tailLevel = tailLevel;
+    params.tailDecayMs = tailDecayMs;
+    return params;
+}
+
+// Time of the last sample within 60 dB of the hit's peak.
+double timeToMinus60Db (const std::vector<float>& x, double sampleRate)
+{
+    const float threshold = peakOf (x, 0, x.size()) * 0.001f;
+    size_t last = 0;
+    for (size_t i = 0; i < x.size(); ++i)
+        if (std::abs (x[i]) >= threshold)
+            last = i;
+    return 1000.0 * static_cast<double> (last) / sampleRate;
+}
+}
+
+TEST_CASE ("Tail off renders exactly as before, whatever Tail Decay is set to")
+{
+    const kicker::KickParams plain;
+    REQUIRE (plain.tailLevel == 0.0f);
+    kicker::KickParams other = plain;
+    other.tailDecayMs = 2500.0f;
+    CHECK (kicker::renderKick (plain, 48000.0, 48000) == kicker::renderKick (other, 48000.0, 48000));
+}
+
+TEST_CASE ("Tail takes over at its level without a step")
+{
+    constexpr double sampleRate = 48000.0;
+    const auto off = kicker::renderKick (tailTestParams (0.0f, 1500.0f), sampleRate, 48000);
+    const auto on = kicker::renderKick (tailTestParams (0.1f, 1500.0f), sampleRate, 48000);
+
+    // -20 dB is reached 20/60 of the way through the 280 ms Decay. Until then the two are the same sound.
+    const auto switchSample = static_cast<size_t> (280.0 / 3.0 * sampleRate / 1000.0);
+    CHECK (std::equal (on.begin(), on.begin() + static_cast<std::ptrdiff_t> (switchSample - 48), off.begin()));
+
+    // Around the switch, no sample-to-sample jump is bigger than in the 10 ms just before it.
+    const auto ms = static_cast<size_t> (sampleRate / 1000.0);
+    const float before = maxJump (on, switchSample - 12 * ms, switchSample - 2 * ms);
+    const float across = maxJump (on, switchSample - 2 * ms, switchSample + 2 * ms);
+    CHECK (across <= before * 1.01f);
+
+    // The level at the switch is the Tail level: -20 dB below the full-level body (0.891 after the output trim).
+    const auto periodWindow = 20 * ms; // > one 55 Hz cycle
+    const double atSwitch = toDb (peakOf (on, switchSample - periodWindow / 2, switchSample + periodWindow / 2));
+    CHECK_THAT (atSwitch - toDb (0.891f), Catch::Matchers::WithinAbs (-20.0, 1.5));
+}
+
+TEST_CASE ("Tail lengthens the time to -60 dB as set")
+{
+    constexpr double sampleRate = 48000.0;
+    const auto length = [] (const kicker::KickParams& p)
+    { return timeToMinus60Db (kicker::renderKick (p, sampleRate, static_cast<int> (4.0 * sampleRate)), sampleRate); };
+
+    const auto off = tailTestParams (0.0f, 1500.0f);
+    CHECK_THAT (length (off), Catch::Matchers::WithinAbs (kicker::envelopeLengthMs (off), 20.0));
+    CHECK_THAT (kicker::envelopeLengthMs (off), Catch::Matchers::WithinAbs (280.0, 1.0e-3));
+
+    struct Case { float level, tailDecayMs; double expectedMs; };
+    const auto c = GENERATE (Case { 0.1f, 1500.0f, 280.0 / 3.0 + 1000.0 },  // -20 dB, then 40 dB over 1500 ms
+                             Case { 0.5f, 3000.0f, 28.1 + 2699.0 },          // -6 dB, then 54 dB over 3000 ms
+                             Case { 1.0f, 900.0f, 900.0 });                   // all tail
+    CAPTURE (c.level, c.tailDecayMs);
+    const auto on = tailTestParams (c.level, c.tailDecayMs);
+    CHECK_THAT (kicker::envelopeLengthMs (on), Catch::Matchers::WithinAbs (c.expectedMs, 1.0));
+    CHECK_THAT (length (on), Catch::Matchers::WithinAbs (c.expectedMs, 25.0));
+}
+
+TEST_CASE ("A Tail Decay shorter than Decay doesn't speed the kick up")
+{
+    auto shortTail = tailTestParams (0.1f, 100.0f);
+    shortTail.decayMs = 1000.0f;
+    auto noTail = shortTail;
+    noTail.tailLevel = 0.0f;
+    CHECK_THAT (kicker::envelopeLengthMs (shortTail), Catch::Matchers::WithinAbs (kicker::envelopeLengthMs (noTail), 1.0e-2));
+
+    const auto a = kicker::renderKick (shortTail, 48000.0, 48000);
+    const auto b = kicker::renderKick (noTail, 48000.0, 48000);
+    float diff = 0.0f;
+    for (size_t i = 0; i < a.size(); ++i)
+        diff = std::max (diff, std::abs (a[i] - b[i]));
+    CHECK (diff < 1.0e-4f);
+}
+
+TEST_CASE ("A long tail still releases the voice")
+{
+    constexpr double sampleRate = 48000.0;
+    kicker::KickVoice voice;
+    voice.prepare (sampleRate);
+    voice.setParams (tailTestParams (0.5f, 3000.0f)); // -100 dB after about 4.7 s
+    voice.trigger (127);
+
+    std::vector<float> block (4800);
+    for (int i = 0; i < 30; ++i) // 3 s
+        voice.render (block.data(), static_cast<int> (block.size()));
+    CHECK (voice.isActive());
+
+    for (int i = 0; i < 30; ++i) // to 6 s
+        voice.render (block.data(), static_cast<int> (block.size()));
+    CHECK_FALSE (voice.isActive());
+}
+
 TEST_CASE ("Hold 0 renders exactly like the default kick")
 {
     kicker::KickParams params;

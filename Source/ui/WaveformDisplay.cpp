@@ -10,20 +10,30 @@ namespace kicker::ui
 namespace
 {
 constexpr double minRenderIntervalMs = 50.0; // at most ~20 redraws a second
-constexpr double playheadMs = 600.0;
 constexpr float maxSweepOctaves = 4.0f; // the Sweep parameter's 48 st maximum
 
 bool sameParams (const KickParams& a, const KickParams& b)
 {
     using juce::exactlyEqual;
     return exactlyEqual (a.tuneHz, b.tuneHz) && exactlyEqual (a.shape, b.shape) && exactlyEqual (a.holdMs, b.holdMs)
-        && exactlyEqual (a.decayMs, b.decayMs)
+        && exactlyEqual (a.decayMs, b.decayMs) && exactlyEqual (a.tailLevel, b.tailLevel)
+        && exactlyEqual (a.tailDecayMs, b.tailDecayMs)
         && exactlyEqual (a.sweepSemitones, b.sweepSemitones) && exactlyEqual (a.sweepTimeMs, b.sweepTimeMs)
         && exactlyEqual (a.clickLevel, b.clickLevel) && exactlyEqual (a.clickToneHz, b.clickToneHz)
         && exactlyEqual (a.clickLengthMs, b.clickLengthMs) && exactlyEqual (a.drive, b.drive)
         && a.driveMode == b.driveMode && exactlyEqual (a.toneHz, b.toneHz) && exactlyEqual (a.levelDb, b.levelDb)
         && exactlyEqual (a.velocitySensitivity, b.velocitySensitivity);
 }
+}
+
+double WaveformDisplay::lengthSecondsFor (const KickParams& params)
+{
+    if (params.tailLevel <= 0.0f)
+        return defaultLengthSeconds;
+
+    // Round up to the next 100 ms so the length doesn't jitter while a knob moves.
+    const double seconds = std::ceil (envelopeLengthMs (params) / 100.0) / 10.0;
+    return juce::jlimit (defaultLengthSeconds, maxLengthSeconds, seconds);
 }
 
 WaveformDisplay::WaveformDisplay (std::function<KickParams()> paramsSource)
@@ -39,6 +49,7 @@ void WaveformDisplay::refreshNow()
     shownParams = readParams();
     lastRenderMs = juce::Time::getMillisecondCounterHiRes();
     ++renderCount;
+    lengthSeconds = lengthSecondsFor (shownParams);
     waveform = renderKick (shownParams, renderSampleRate, static_cast<int> (renderSampleRate * lengthSeconds));
     if (onRendered)
         onRendered (waveform, renderSampleRate, shownParams);
@@ -66,7 +77,7 @@ void WaveformDisplay::update (double now)
 
     if (playheadStart >= 0.0)
     {
-        if (now - playheadStart > playheadMs)
+        if (now - playheadStart > lengthSeconds * 1000.0)
             playheadStart = -1.0;
         repaint();
     }
@@ -80,7 +91,9 @@ void WaveformDisplay::paint (juce::Graphics& g)
     auto header = bounds.reduced (12.0f, 8.0f).withHeight (14.0f);
     g.setColour (colours::muted);
     g.setFont (font (sizes::valueFont));
-    g.drawText ("Waveform, first 600 ms", header, juce::Justification::centredLeft);
+    const juce::String length = lengthSeconds < 1.0 ? juce::String (juce::roundToInt (lengthSeconds * 1000.0)) + " ms"
+                                                    : juce::String (lengthSeconds, 1) + " s";
+    g.drawText ("Waveform, first " + length, header, juce::Justification::centredLeft);
 
     // Legend: dashed accent line + label
     const juce::String legend ("pitch sweep");
@@ -159,7 +172,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
     if (playheadStart >= 0.0)
     {
         const double elapsed = juce::Time::getMillisecondCounterHiRes() - playheadStart;
-        const float progress = static_cast<float> (elapsed / playheadMs);
+        const float progress = static_cast<float> (elapsed / (lengthSeconds * 1000.0));
         const float x = plot.getX() + plot.getWidth() * juce::jlimit (0.0f, 1.0f, progress);
         g.setColour (colours::accent.withAlpha (0.6f * (1.0f - progress)));
         g.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());

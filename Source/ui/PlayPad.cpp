@@ -46,12 +46,22 @@ void PlayPad::paint (juce::Graphics& g)
     g.setColour (colours::accent);
     g.drawRoundedRectangle (bounds, sizes::panelCorner, 2.0f);
 
-    auto text = bounds.withSizeKeepingCentre (bounds.getWidth(), 44.0f);
+    // "Play" and the hint on one line, centred together.
+    const juce::String title ("Play");
+    const juce::String hint ("click to audition, or send MIDI");
+    const auto titleFont = font (18.0f, true);
+    const auto hintFont = font (sizes::valueFont);
+    const float gap = 12.0f;
+    const float titleWidth = juce::GlyphArrangement::getStringWidth (titleFont, title) + 2.0f;
+    const float hintWidth = juce::GlyphArrangement::getStringWidth (hintFont, hint) + 2.0f;
+    auto line = bounds.withSizeKeepingCentre (titleWidth + gap + hintWidth, bounds.getHeight());
+
     g.setColour (colours::text);
-    g.setFont (font (20.0f, true));
-    g.drawText ("Play", text.removeFromTop (24.0f), juce::Justification::centred);
+    g.setFont (titleFont);
+    g.drawText (title, line.removeFromLeft (titleWidth), juce::Justification::centredLeft);
+    line.removeFromLeft (gap);
     g.setColour (colours::muted);
-    g.setFont (font (sizes::valueFont));
-    g.drawText ("click to audition, or send MIDI", text, juce::Justification::centred);
+    g.setFont (hintFont);
+    g.drawText (hint, line, juce::Justification::centredLeft);
 }
 }

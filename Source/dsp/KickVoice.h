@@ -11,7 +11,7 @@ namespace kicker
 // On retrigger the ringing hit is moved to a tail slot and faded out over ~2 ms.
 //
 // Parameter changes:
-// - Latched at note-on: Tune, Shape, Hold, Decay, Sweep, Sweep Time, Click Level/Tone/Length, Vel Sens.
+// - Latched at note-on: Tune, Shape, Hold, Decay, Tail, Tail Decay, Sweep, Sweep Time, Click Level/Tone/Length, Vel Sens.
 //   These shape a single hit, so a change applies from the next note.
 // - Smoothed per sample (~10 ms): Drive, Tone, Level. These act on the output and can move mid-note
 //   without zipper noise.
@@ -35,6 +35,7 @@ private:
         double phase = 0.0;
         int64_t samples = 0;
         float velocityGain = 1.0f;
+        float tailDb = 0.0f;     // Tail level in dB, set when the tail is on
         uint32_t noiseState = 0;
         float clickLow = 0.0f;   // SVF state for click high-pass
         float clickBand = 0.0f;
@@ -62,6 +63,9 @@ private:
     int tailFadeRemaining = 0;
     int tailFadeLength = 1;
 };
+
+// Time from note-on until the amp envelope is 60 dB down, including Hold and the tail.
+float envelopeLengthMs (const KickParams& params);
 
 // Renders one full-velocity kick offline, e.g. for drawing it. Allocates; not for the audio thread.
 std::vector<float> renderKick (const KickParams& params, double sampleRate, int numSamples);

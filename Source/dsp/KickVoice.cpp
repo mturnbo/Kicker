@@ -17,6 +17,12 @@ constexpr float smoothingMs = 10.0f;
 
 float dbToGain (float db) { return std::pow (10.0f, db / 20.0f); }
 
+// The tail decays at Tail Decay, or at Decay if that is slower, so turning the tail on never shortens the kick.
+float tailDecayTimeMs (const KickParams& p) { return std::max (p.tailDecayMs, std::max (p.decayMs, 1.0f)); }
+
+// Point in the decay (ms after Hold) where the body reaches the tail level.
+float tailStartMs (float tailDb, const KickParams& p) { return -tailDb * std::max (p.decayMs, 1.0f) / 60.0f; }
+
 float nextNoise (uint32_t& state)
 {
     state ^= state << 13;
@@ -67,6 +73,8 @@ void KickVoice::trigger (int midiVelocity)
     current.latched = params;
     current.velocityGain = 1.0f - params.velocitySensitivity * (1.0f - velocity);
     current.noiseState = noiseSeed;
+    if (params.tailLevel > 0.0f)
+        current.tailDb = 20.0f * std::log10 (std::min (params.tailLevel, 1.0f));
 }
 
 void KickVoice::render (float* output, int numSamples)
@@ -116,10 +124,14 @@ float KickVoice::renderHit (Hit& hit)
     hit.phase -= std::floor (hit.phase);
 
     // Amp envelope: short linear attack, full level until Hold (counted from note-on), then an
-    // exponential decay of 60 dB over Decay. Hold only delays the amp; the pitch sweep is unchanged.
+    // exponential decay of 60 dB over Decay. With Tail on, once the level falls to the tail level it
+    // carries on at the slower Tail Decay rate; the switch is in dB, so the level stays continuous and
+    // only the slope changes. Hold and Tail only shape the amp; the pitch sweep is unchanged.
     const float attack = std::min (1.0f, tMs / attackMs);
     const float decayTMs = std::max (0.0f, tMs - p.holdMs);
-    const float ampDb = -60.0f * decayTMs / std::max (p.decayMs, 1.0f);
+    float ampDb = -60.0f * decayTMs / std::max (p.decayMs, 1.0f);
+    if (p.tailLevel > 0.0f && ampDb < hit.tailDb)
+        ampDb = hit.tailDb - 60.0f * (decayTMs - tailStartMs (hit.tailDb, p)) / tailDecayTimeMs (p);
     const float amp = attack * dbToGain (ampDb);
 
     // Click: seeded noise through a 2-pole high-pass, decaying ~35 dB over Click Length.
@@ -169,6 +181,15 @@ float KickVoice::shape (float x) const
     }
 
     return x;
+}
+
+float envelopeLengthMs (const KickParams& p)
+{
+    if (p.tailLevel <= 0.0f)
+        return p.holdMs + std::max (p.decayMs, 1.0f);
+
+    const float tailDb = 20.0f * std::log10 (std::min (p.tailLevel, 1.0f));
+    return p.holdMs + tailStartMs (tailDb, p) + (60.0f + tailDb) / 60.0f * tailDecayTimeMs (p);
 }
 
 std::vector<float> renderKick (const KickParams& params, double sampleRate, int numSamples)
