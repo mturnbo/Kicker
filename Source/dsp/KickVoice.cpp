@@ -189,6 +189,8 @@ float envelopeLengthMs (const KickParams& p)
         return p.holdMs + std::max (p.decayMs, 1.0f);
 
     const float tailDb = 20.0f * std::log10 (std::min (p.tailLevel, 1.0f));
+    if (tailDb <= -60.0f) // the body is 60 dB down before the tail takes over
+        return p.holdMs + std::max (p.decayMs, 1.0f);
     return p.holdMs + tailStartMs (tailDb, p) + (60.0f + tailDb) / 60.0f * tailDecayTimeMs (p);
 }
 

@@ -31,6 +31,18 @@ float textToHz (const juce::String& text)
 juce::String msToText (float ms, int) { return juce::String (ms, ms < 10.0f ? 1 : 0) + " ms"; }
 juce::String semitonesToText (float st, int) { return juce::String (st, 1) + " st"; }
 juce::String percentToText (float pct, int) { return juce::String (juce::roundToInt (pct)) + " %"; }
+
+// Tail: "0 %" only when the tail is off; small settings show decimals so they never read as off.
+juce::String tailPercentToText (float pct, int)
+{
+    if (pct <= 0.0f)
+        return "0 %";
+    if (pct < 0.1f)
+        return "< 0.1 %";
+    if (pct < 9.95f) // anything that would round to "10.0"
+        return juce::String (pct, 1) + " %";
+    return percentToText (pct, 0);
+}
 juce::String dbToText (float db, int) { return juce::String (db, 1) + " dB"; }
 
 float textToFloat (const juce::String& text) { return text.getFloatValue(); }
@@ -84,7 +96,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (makeFloat (paramIds::level, "Level", { -24.0f, 6.0f, 0.1f }, defaults.levelDb, "dB", dbToText));
     layout.add (makeFloat (paramIds::velSens, "Vel Sens", { 0.0f, 100.0f }, defaults.velocitySensitivity * 100.0f, "%", percentToText));
     layout.add (makeFloat (paramIds::hold, "Hold", skewedRange (0.0f, 200.0f, 40.0f), defaults.holdMs, "ms", msToText, textToFloat, addedAfter0100Version));
-    layout.add (makeFloat (paramIds::tailLevel, "Tail", skewedRange (0.0f, 100.0f, 15.0f), defaults.tailLevel * 100.0f, "%", percentToText, textToFloat, addedAfter0100Version));
+    layout.add (makeFloat (paramIds::tailLevel, "Tail", skewedRange (0.0f, 100.0f, 15.0f), defaults.tailLevel * 100.0f, "%", tailPercentToText, textToFloat, addedAfter0100Version));
     layout.add (makeFloat (paramIds::tailDecay, "Tail Decay", skewedRange (50.0f, 3000.0f, 600.0f), defaults.tailDecayMs, "ms", msToText, textToFloat, addedAfter0100Version));
 
     return layout;

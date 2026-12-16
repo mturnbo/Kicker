@@ -145,6 +145,24 @@ TEST_CASE ("Tail lengthens the time to -60 dB as set")
     CHECK_THAT (length (on), Catch::Matchers::WithinAbs (c.expectedMs, 25.0));
 }
 
+TEST_CASE ("A Tail level at or below -60 dB doesn't shorten the -60 dB time")
+{
+    // The body reaches -60 dB at Hold + Decay, before a tail that low ever takes over.
+    for (const float level : { 0.0001f, 0.001f })
+    {
+        CAPTURE (level);
+        auto p = tailTestParams (level, 3000.0f);
+        p.decayMs = 1500.0f;
+        CHECK_THAT (kicker::envelopeLengthMs (p), Catch::Matchers::WithinAbs (1500.0, 1.0e-2));
+        p.holdMs = 50.0f;
+        CHECK_THAT (kicker::envelopeLengthMs (p), Catch::Matchers::WithinAbs (1550.0, 1.0e-2));
+    }
+    // Just above -60 dB the tail adds a little.
+    auto p = tailTestParams (0.0011f, 3000.0f);
+    p.decayMs = 1500.0f;
+    CHECK (kicker::envelopeLengthMs (p) > 1500.0f);
+}
+
 TEST_CASE ("A Tail Decay shorter than Decay doesn't speed the kick up")
 {
     auto shortTail = tailTestParams (0.1f, 100.0f);

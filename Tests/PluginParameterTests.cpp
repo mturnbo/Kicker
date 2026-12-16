@@ -169,6 +169,14 @@ TEST_CASE ("Tail covers 0-100 % with an easy low end, Tail Decay 50 ms to 3 s")
     CHECK_THAT (tail->convertFrom0to1 (tail->getDefaultValue()), WithinAbs (0.0, 0.0)); // off
     CHECK_THAT (tail->convertFrom0to1 (0.5f), WithinAbs (15.0, 1.0e-2));                // half the knob is 0-15 %
     CHECK (tail->getText (tail->convertTo0to1 (10.0f), 32) == "10 %");
+    CHECK (tail->getText (tail->convertTo0to1 (25.0f), 32) == "25 %");
+    // "0 %" means off; any positive setting reads as on.
+    CHECK (tail->getText (0.0f, 32) == "0 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.4f), 32) == "0.4 %");
+    CHECK (tail->getText (tail->convertTo0to1 (2.5f), 32) == "2.5 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.05f), 32) == "< 0.1 %");
+    CHECK (tail->getText (1.0e-7f, 32) != "0 %");
+    CHECK_THAT (tail->convertFrom0to1 (tail->getValueForText ("0.4")), WithinAbs (0.4, 1.0e-3));
 
     CHECK_THAT (tailDecay->convertFrom0to1 (0.0f), WithinAbs (50.0, 1.0e-3));
     CHECK_THAT (tailDecay->convertFrom0to1 (1.0f), WithinAbs (3000.0, 1.0e-2));

@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <algorithm>
 #include <cmath>
 
 #include "PluginEditor.h"
@@ -22,6 +23,11 @@ std::vector<float> render (const kicker::KickParams& params)
 kicker::ui::Spectrum spectrumOf (const kicker::KickParams& params)
 {
     return kicker::ui::computeSpectrum (render (params), sampleRate);
+}
+
+kicker::ui::Spectrum spectrumOver (const kicker::KickParams& params, double seconds)
+{
+    return kicker::ui::computeSpectrum (kicker::renderKick (params, sampleRate, static_cast<int> (sampleRate * seconds)), sampleRate);
 }
 
 double settledOf (const kicker::KickParams& params)
@@ -192,4 +198,40 @@ TEST_CASE ("Spectrum follows the waveform and only recomputes when the kick chan
     editor->getWaveformDisplay().refreshNow();
     CHECK_THAT (spectrum.getFundamentalHz(), WithinAbs (70.0, 2.0));
     CHECK (spectrum.getPrepareCount() == prepared + 1);
+}
+
+TEST_CASE ("Spectrum covers the whole preview, so a late tail changes it")
+{
+    // Decay 1500 ms and Tail 1 %: the tail takes over at 1000 ms, past the 683 ms a 2^15 FFT covers.
+    kicker::KickParams p;
+    p.decayMs = 1500.0f;
+    p.tailLevel = 0.01f;
+    p.tailDecayMs = 1500.0f;
+    CHECK (kicker::ui::WaveformDisplay::lengthSecondsFor (p) > 0.683);
+    const auto shortTail = spectrumOver (p, 3.0); // same length for both, so the bins line up
+    p.tailDecayMs = 3000.0f;
+    CHECK (kicker::ui::WaveformDisplay::lengthSecondsFor (p) > 0.683);
+    const auto longTail = spectrumOver (p, 3.0);
+
+    REQUIRE (shortTail.magnitudes.size() > (1u << 15) / 2 + 1); // a bigger FFT than the 600 ms preview uses
+    REQUIRE (longTail.magnitudes.size() == shortTail.magnitudes.size());
+
+    // The two kicks only differ after 1000 ms, so the spectrum must change...
+    float largestDb = 0.0f;
+    for (size_t bin = 1; bin < shortTail.magnitudes.size(); ++bin)
+        if (shortTail.magnitudes[bin] > 0.0f && longTail.magnitudes[bin] > 0.0f)
+            largestDb = std::max (largestDb, std::abs (20.0f * std::log10 (longTail.magnitudes[bin] / shortTail.magnitudes[bin])));
+    CHECK (largestDb > 0.1f); // a -40 dB tail is a small part of the energy, but it shows
+
+    // ...whereas the first 683 ms, all a 2^15 FFT used to see, are identical.
+    p.tailDecayMs = 1500.0f;
+    const auto firstPartShort = spectrumOver (p, 0.68);
+    p.tailDecayMs = 3000.0f;
+    CHECK (spectrumOver (p, 0.68).magnitudes == firstPartShort.magnitudes);
+}
+
+TEST_CASE ("Spectrum of a tail-off preview is unchanged by the bigger FFT sizes")
+{
+    const kicker::KickParams p;
+    CHECK (spectrumOf (p).magnitudes.size() == (1u << 15) / 2 + 1);
 }

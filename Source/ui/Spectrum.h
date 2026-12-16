@@ -16,6 +16,7 @@ struct Spectrum
 
 // Magnitude spectrum of a rendered kick. The window is flat at the start, so the click and the
 // start of the pitch sweep keep their full weight, and tapers to zero over the last quarter.
+// The FFT grows (2^15 to 2^18 samples) to cover the whole signal, so a long tail is included.
 Spectrum computeSpectrum (const std::vector<float>& signal, double sampleRate);
 
 // Strongest frequency between 20 and maxHz, refined with parabolic interpolation; 0 if silent.

@@ -9,17 +9,28 @@ namespace kicker::ui
 {
 namespace
 {
-constexpr int fftOrder = 15;
-constexpr int fftSize = 1 << fftOrder;
+constexpr int minFftOrder = 15; // 683 ms at 48 kHz: covers the 600 ms preview
+constexpr int maxFftOrder = 18; // 5.5 s at 48 kHz: covers the longest tail preview (3.5 s)
 constexpr double taperFraction = 0.25;
+
+const juce::dsp::FFT& fftForOrder (int order)
+{
+    static const juce::dsp::FFT ffts[] { juce::dsp::FFT (15), juce::dsp::FFT (16), juce::dsp::FFT (17), juce::dsp::FFT (18) };
+    return ffts[order - minFftOrder];
+}
 }
 
 Spectrum computeSpectrum (const std::vector<float>& signal, double sampleRate)
 {
-    static const juce::dsp::FFT fft (fftOrder);
+    // The smallest FFT that holds the whole signal, so a long tail is analysed to its end.
+    int fftOrder = minFftOrder;
+    while (fftOrder < maxFftOrder && (1u << fftOrder) < signal.size())
+        ++fftOrder;
+    const int fftSize = 1 << fftOrder;
+    const auto& fft = fftForOrder (fftOrder);
 
     const int length = std::min (static_cast<int> (signal.size()), fftSize);
-    std::vector<float> data (2 * fftSize, 0.0f);
+    std::vector<float> data (2 * static_cast<size_t> (fftSize), 0.0f);
 
     const int taperStart = static_cast<int> (length * (1.0 - taperFraction));
     const int taperLength = length - taperStart;

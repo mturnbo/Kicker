@@ -206,6 +206,26 @@ TEST_CASE ("Waveform shows 600 ms with the tail off and stretches to fit a tail"
     CHECK_THAT (display.getLengthSeconds(), WithinAbs (3.2, 1.0e-9));
 }
 
+TEST_CASE ("Spectrum display follows a tail that starts after the first 683 ms")
+{
+    EditorFixture f;
+    auto set = [&f] (const char* id, float plain)
+    {
+        auto* parameter = f.processor.state.getParameter (id);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (plain));
+    };
+    set (kicker::paramIds::decay, 1500.0f);
+    set (kicker::paramIds::tailLevel, 1.0f);
+    set (kicker::paramIds::tailDecay, 1500.0f);
+    f.editor->getWaveformDisplay().refreshNow();
+    const auto before = f.editor->getSpectrumDisplay().getSpectrum().magnitudes;
+
+    set (kicker::paramIds::tailDecay, 3000.0f);
+    f.editor->getWaveformDisplay().refreshNow();
+    const auto& after = f.editor->getSpectrumDisplay().getSpectrum().magnitudes;
+    CHECK (after != before);
+}
+
 TEST_CASE ("Waveform and spectrum redraw when Hold changes")
 {
     EditorFixture f;
