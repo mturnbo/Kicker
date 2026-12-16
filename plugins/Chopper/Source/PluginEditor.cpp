@@ -3,16 +3,20 @@
 
 namespace
 {
-// Layout, in plug-in pixels. The pads and segment controls will fill the area under the display.
+// Layout, in plug-in pixels.
 const juce::Rectangle<int> headerBounds { 16, 11, 878, 30 };
 const juce::Rectangle<int> displayBounds { 16, 56, 878, 210 };
-const juce::Rectangle<int> hintBounds { 16, 610, 878, 30 };
+const juce::Rectangle<int> padGridBounds { 16, 281, 342, 320 };
+const juce::Rectangle<int> padSettingsBounds { 374, 281, 520, 320 };
+const juce::Rectangle<int> hintBounds { 16, 606, 878, 30 };
+constexpr double flashMs = 120.0;
 }
 
 ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor& p)
     : AudioProcessorEditor (&p),
       chopperProcessor (p),
-      header ("CHOPPER", chopper::ui::wordmarkFont(), "v" JucePlugin_VersionString)
+      header ("CHOPPER", chopper::ui::wordmarkFont(), "v" JucePlugin_VersionString),
+      padSettings (p.state)
 {
     setLookAndFeel (&lookAndFeel);
     setWantsKeyboardFocus (false);
@@ -37,6 +41,18 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
     display.getRewindButton().onClick = [this] { chopperProcessor.requestRewind(); };
     lastMidiNoteCount = p.getMidiNoteCount();
 
+    padGrid.onPadDown = [this] (int pad)
+    {
+        selectPad (pad);
+        chopperProcessor.startAudition (pad);
+    };
+    padGrid.onPadUp = [this] (int pad) { chopperProcessor.stopAudition (pad); };
+    addAndMakeVisible (padGrid);
+    addAndMakeVisible (padSettings);
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+        lastPadHits[static_cast<size_t> (pad)] = p.getPadHitCount (pad);
+    selectPad (p.getSelectedPad());
+
     syncWithProcessor();
     setSize (width, height);
     startTimerHz (30);
@@ -58,7 +74,8 @@ void ChopperAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (suite::colours::muted);
     g.setFont (suite::fonts::ui (11.0f));
-    g.drawText (juce::String::fromUTF8 ("Load sample\xe2\x80\xa6 or drop a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s  \xc2\xb7  Press Play or send any MIDI note to hear it"),
+    g.drawText (juce::String::fromUTF8 ("Click a pad to select and hear it  \xc2\xb7  Pads play from MIDI C1 to D#2  \xc2\xb7  "
+                                        "Drop a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s"),
                 hintBounds, juce::Justification::centred);
 }
 
@@ -66,6 +83,16 @@ void ChopperAudioProcessorEditor::resized()
 {
     header.setBounds (headerBounds);
     display.setBounds (displayBounds);
+    padGrid.setBounds (padGridBounds);
+    padSettings.setBounds (padSettingsBounds);
+}
+
+void ChopperAudioProcessorEditor::selectPad (int pad)
+{
+    chopperProcessor.setSelectedPad (pad);
+    padGrid.setSelectedPad (pad);
+    padSettings.showPad (pad);
+    display.setSlices (chopperProcessor.getSlices(), pad);
 }
 
 void ChopperAudioProcessorEditor::chooseFile()
@@ -124,4 +151,23 @@ void ChopperAudioProcessorEditor::syncWithProcessor()
         midiLitUntil = now + 150.0;
     }
     display.setMidiLit (now < midiLitUntil);
+
+    const auto slices = chopperProcessor.getSlices();
+    display.setSlices (slices, padGrid.getSelectedPad());
+
+    std::array<chopper::ui::PadGrid::PadInfo, chopper::numPads> pads;
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+    {
+        const auto index = static_cast<size_t> (pad);
+        const auto value = [&] (const char* name) { return chopperProcessor.state.getRawParameterValue (chopper::padParameterId (pad, name))->load(); };
+        pads[index] = { slices[index], value (chopper::padParam::direction) > 0.5f, value (chopper::padParam::mode) > 0.5f };
+
+        if (const auto hits = chopperProcessor.getPadHitCount (pad); hits != lastPadHits[index])
+        {
+            lastPadHits[index] = hits;
+            padLitUntil[index] = now + flashMs;
+        }
+        padGrid.setLit (pad, now < padLitUntil[index]);
+    }
+    padGrid.setPads (pads);
 }

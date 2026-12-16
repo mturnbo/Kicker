@@ -20,4 +20,12 @@ juce::Font wordmarkFont()
 {
     return juce::Font (juce::FontOptions (wordmarkTypeface()).withHeight (wordmarkHeight));
 }
+
+juce::Colour padColour (int pad)
+{
+    const juce::Colour colours[] = { suite::palette::teal, suite::palette::violet, suite::palette::yellow,
+                                     suite::palette::rose, suite::palette::blue,   suite::palette::orange,
+                                     suite::palette::green, suite::palette::pink };
+    return colours[static_cast<size_t> (pad) % std::size (colours)];
+}
 }

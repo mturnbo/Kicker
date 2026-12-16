@@ -2,6 +2,7 @@
 
 #include <suite_ui/suite_ui.h>
 
+#include "Pads.h"
 #include "Sample.h"
 
 namespace chopper::ui
@@ -56,6 +57,10 @@ public:
     void setPlayhead (double seconds); // negative hides it
     void setPlaying (bool);            // the Play button shows Pause while playing
     void setMidiLit (bool);
+    // The pads' slices, shaded in pad colours with numbered tags; the selected pad's is brighter and edged.
+    void setSlices (const Slices&, int selectedPad);
+    const Slices& getSlices() const { return slices; }
+    int getSelectedPad() const { return selectedPad; }
     double getPlayhead() const { return playhead; }
 
     juce::TextButton& getLoadButton() { return loadButton; }
@@ -79,6 +84,7 @@ private:
     void rebuildPeaks();
     void paintWaveform (juce::Graphics&, juce::Rectangle<int> area) const;
     void paintTimeline (juce::Graphics&, juce::Rectangle<int> area) const;
+    void paintSlices (juce::Graphics&, juce::Rectangle<int> area) const;
 
     juce::Rectangle<int> getMidiLightArea() const;
 
@@ -92,5 +98,7 @@ private:
     bool loading = false;
     bool dragHover = false;
     double playhead = -1.0;
+    Slices slices {};
+    int selectedPad = 0;
 };
 }

@@ -174,7 +174,111 @@ TEST_CASE ("The MIDI-in light shows notes from the host only")
     CHECK (display.isMidiLit());
 }
 
-// Run explicitly: ChopperTests "[snapshot]"
+TEST_CASE ("The pad grid is laid out like a Drum Rack: pad 1 bottom left, pad 16 top right")
+{
+    EditorFixture f;
+    auto& grid = f.editor->getPadGrid();
+    CHECK (grid.getBounds().getY() > f.editor->getDisplayBounds().getBottom());
+
+    const auto pad1 = grid.getPadBounds (0);
+    const auto pad4 = grid.getPadBounds (3);
+    const auto pad5 = grid.getPadBounds (4);
+    const auto pad13 = grid.getPadBounds (12);
+    const auto pad16 = grid.getPadBounds (15);
+    CHECK (pad1.getX() == pad13.getX());
+    CHECK (pad1.getY() > pad5.getY());     // rows go up
+    CHECK (pad4.getY() == pad1.getY());
+    CHECK (pad4.getX() > pad1.getX());     // columns go right
+    CHECK (pad16.getY() == pad13.getY());
+    CHECK (pad16.getRight() > pad13.getRight());
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+    {
+        CHECK (grid.getLocalBounds().contains (grid.getPadBounds (pad)));
+        CHECK (grid.padAt (grid.getPadBounds (pad).getCentre()) == pad);
+    }
+    CHECK (grid.padAt ({ 2, 2 }) == -1);
+}
+
+TEST_CASE ("The grid shows each pad's slice, and R and G for reversed and gate pads")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeFile ("amen_120.wav", 4.21, 2)).wasOk());
+    f.processor.state.getParameter ("pad3_direction")->setValueNotifyingHost (1.0f);
+    f.processor.state.getParameter ("pad5_mode")->setValueNotifyingHost (1.0f);
+    f.editor->syncWithProcessor();
+
+    auto& grid = f.editor->getPadGrid();
+    CHECK (juce::exactlyEqual (grid.getPad (0).slice.length(), 0.5));
+    CHECK (grid.getPad (2).reverse);
+    CHECK_FALSE (grid.getPad (2).gate);
+    CHECK (grid.getPad (4).gate);
+    CHECK_FALSE (grid.getPad (8).slice.isEmpty());
+    CHECK (grid.getPad (9).slice.isEmpty());
+
+    const auto& slices = f.editor->getSampleDisplay().getSlices();
+    CHECK (juce::exactlyEqual (slices[8].end, 4.21));
+}
+
+TEST_CASE ("Clicking a pad selects it, shows its settings and auditions it")
+{
+    EditorFixture f;
+    f.processor.prepareToPlay (44100.0, 256);
+    REQUIRE (f.processor.loadFile (f.writeFile ("amen_120.wav", 4.21, 2)).wasOk());
+    auto& grid = f.editor->getPadGrid();
+    auto& settings = f.editor->getPadSettings();
+    CHECK (settings.getPad() == 0);
+    CHECK (settings.getCard (0).getCardTitle() == "Pitch");
+    CHECK (settings.getCard (1).getCardTitle() == "Play");
+    CHECK (settings.getCard (2).getCardTitle() == "Amp");
+    CHECK (settings.getCard (3).getCardTitle() == "Filter");
+
+    grid.onPadDown (5);
+    CHECK (grid.getSelectedPad() == 5);
+    CHECK (settings.getPad() == 5);
+    CHECK (f.processor.getSelectedPad() == 5);
+    CHECK (f.editor->getSampleDisplay().getSelectedPad() == 5);
+    for (int card = 0; card < 4; ++card)
+        CHECK (settings.getCard (card).getPad() == 5);
+
+    auto* cutoff = dynamic_cast<suite::KnobRow*> (settings.findControl (chopper::padParam::cutoff));
+    REQUIRE (cutoff != nullptr);
+    CHECK (cutoff->getParameterId() == "pad6_cutoff");
+    auto* choke = dynamic_cast<suite::SegmentedControl*> (settings.findControl (chopper::padParam::choke));
+    REQUIRE (choke != nullptr);
+    CHECK (choke->getNumSegments() == 4);
+    choke->selectSegment (2);
+    CHECK (juce::exactlyEqual (f.processor.state.getRawParameterValue ("pad6_choke")->load(), 2.0f));
+
+    // The click plays the pad, and the pad flashes.
+    juce::AudioBuffer<float> buffer (2, 256);
+    juce::MidiBuffer midi;
+    f.processor.processBlock (buffer, midi);
+    CHECK (buffer.getMagnitude (0, 256) > 0.0f);
+    f.editor->syncWithProcessor();
+    CHECK (grid.isLit (5));
+    grid.onPadUp (5);
+
+    // A reopened editor keeps the selection.
+    f.editor.reset();
+    f.editor.reset (dynamic_cast<ChopperAudioProcessorEditor*> (f.processor.createEditor()));
+    CHECK (f.editor->getPadGrid().getSelectedPad() == 5);
+    CHECK (f.editor->getPadSettings().getPad() == 5);
+}
+
+TEST_CASE ("MIDI hits flash their pads")
+{
+    EditorFixture f;
+    f.processor.prepareToPlay (44100.0, 256);
+    REQUIRE (f.processor.loadFile (f.writeFile ("loop.wav", 2.0)).wasOk());
+    juce::AudioBuffer<float> buffer (2, 256);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 38, 0.8f), 0);
+    f.processor.processBlock (buffer, midi);
+    f.editor->syncWithProcessor();
+    CHECK (f.editor->getPadGrid().isLit (2));
+    CHECK_FALSE (f.editor->getPadGrid().isLit (0));
+}
+
 // Run explicitly: ChopperTests "[snapshot]"
 TEST_CASE ("Write editor snapshots", "[.snapshot]")
 {
@@ -196,6 +300,12 @@ TEST_CASE ("Write editor snapshots", "[.snapshot]")
     write ("/tmp/chopper_ui_empty_error.png");
     REQUIRE (f.processor.loadFile (f.writeFile ("amen_120.wav", 4.21, 2)).wasOk());
     write ("/tmp/chopper_ui.png");
+    f.processor.state.getParameter ("pad6_direction")->setValueNotifyingHost (1.0f);
+    f.processor.state.getParameter ("pad5_mode")->setValueNotifyingHost (1.0f);
+    f.processor.state.getParameter ("pad3_direction")->setValueNotifyingHost (1.0f);
+    f.editor->getPadGrid().onPadDown (5);
+    f.editor->getPadGrid().onPadUp (5);
+    write ("/tmp/chopper_ui_pads.png");
     f.processor.prepareToPlay (44100.0, 256);
     f.processor.requestPlay();
     juce::AudioBuffer<float> buffer (2, 256);

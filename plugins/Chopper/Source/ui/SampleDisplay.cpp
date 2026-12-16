@@ -1,4 +1,5 @@
 #include "ui/SampleDisplay.h"
+#include "ui/ChopperTheme.h"
 
 #include <array>
 #include <cmath>
@@ -160,6 +161,19 @@ void SampleDisplay::setDragHover (bool hovering)
     repaint();
 }
 
+void SampleDisplay::setSlices (const Slices& newSlices, int newSelectedPad)
+{
+    bool changed = newSelectedPad != selectedPad;
+    for (size_t pad = 0; pad < slices.size(); ++pad)
+        changed = changed || ! juce::exactlyEqual (slices[pad].start, newSlices[pad].start)
+               || ! juce::exactlyEqual (slices[pad].end, newSlices[pad].end);
+    if (! changed)
+        return;
+    slices = newSlices;
+    selectedPad = newSelectedPad;
+    repaint (getWaveformArea());
+}
+
 void SampleDisplay::setPlayhead (double seconds)
 {
     if (juce::exactlyEqual (seconds, playhead))
@@ -307,8 +321,52 @@ void SampleDisplay::paint (juce::Graphics& g)
         g.drawText (error, row, juce::Justification::centredLeft, true);
     }
 
+    paintSlices (g, waveformArea);
     paintWaveform (g, waveformArea);
     paintTimeline (g, getTimelineArea());
+}
+
+void SampleDisplay::paintSlices (juce::Graphics& g, juce::Rectangle<int> area) const
+{
+    const double length = sample->lengthSeconds();
+    if (length <= 0.0)
+        return;
+
+    const auto x = [&] (double seconds)
+    {
+        return static_cast<float> (area.getX()) + static_cast<float> (juce::jlimit (0.0, 1.0, seconds / length)) * static_cast<float> (area.getWidth());
+    };
+    const auto top = static_cast<float> (area.getY());
+    const auto height = static_cast<float> (area.getHeight());
+
+    // The selected pad's slice goes last, on top of any it overlaps.
+    for (int i = 0; i < numPads; ++i)
+    {
+        const int pad = (selectedPad + 1 + i) % numPads;
+        const auto& slice = slices[static_cast<size_t> (pad)];
+        if (slice.isEmpty() || slice.start >= length)
+            continue;
+
+        const bool isSelected = pad == selectedPad;
+        const auto colour = padColour (pad);
+        const float left = x (slice.start);
+        const float right = juce::jmax (left + 1.0f, x (slice.end));
+        g.setColour (colour.withAlpha (isSelected ? 0.24f : 0.09f));
+        g.fillRect (left, top, right - left, height);
+        if (isSelected)
+        {
+            g.setColour (colour);
+            g.fillRect (left, top, 1.5f, height);
+            g.fillRect (right - 1.5f, top, 1.5f, height);
+        }
+
+        const juce::Rectangle<float> tag (left + 3.0f, top + 3.0f, pad >= 9 ? 18.0f : 13.0f, 13.0f);
+        g.setColour (colour);
+        g.fillRoundedRectangle (tag, 2.0f);
+        g.setColour (suite::colours::background);
+        g.setFont (suite::fonts::mono (9.0f, true));
+        g.drawText (juce::String (pad + 1), tag, juce::Justification::centred, false);
+    }
 }
 
 void SampleDisplay::paintWaveform (juce::Graphics& g, juce::Rectangle<int> area) const
