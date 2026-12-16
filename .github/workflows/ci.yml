@@ -28,14 +28,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Keyed on the pinned JUCE and Catch2 versions only, so source or CMake changes don't throw it away.
+      # Keyed on the pinned JUCE and Catch2 versions, so source or CMake changes don't throw it away, and on the
+      # repository name: CMake's sub-builds in .deps record absolute paths, so an entry saved under another checkout
+      # folder (such as before the repository was renamed from Kicker) fails to configure.
       - name: Cache FetchContent downloads (JUCE, Catch2)
         uses: actions/cache@v4
         with:
           path: .deps
-          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('cmake/Dependencies.cmake') }}
+          key: fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ github.event.repository.name }}-${{ hashFiles('cmake/Dependencies.cmake') }}
           restore-keys: |
-            fetchcontent-${{ runner.os }}-${{ runner.arch }}-
+            fetchcontent-${{ runner.os }}-${{ runner.arch }}-${{ github.event.repository.name }}-
 
       - name: Install ccache
         run: brew install ccache
@@ -79,48 +81,73 @@ jobs:
           curl -fsSL -o pluginval.zip "https://github.com/Tracktion/pluginval/releases/download/${PLUGINVAL_VERSION}/pluginval_macOS.zip"
           unzip -q pluginval.zip -d pluginval
 
-      - name: Validate VST3 with pluginval (strictness 5)
-        run: >
-          pluginval/pluginval.app/Contents/MacOS/pluginval
-          --strictness-level 5
-          --validate-in-process
-          --output-dir pluginval-logs
-          --validate build/plugins/Kicker/Kicker_artefacts/Release/VST3/Kicker.vst3
+      # Every plug-in in the suite: name, AU type, AU subtype.
+      - name: Validate VST3s with pluginval (strictness 5)
+        run: |
+          for plugin in Kicker Chopper; do
+            pluginval/pluginval.app/Contents/MacOS/pluginval \
+              --strictness-level 5 \
+              --validate-in-process \
+              --output-dir pluginval-logs \
+              --validate "build/plugins/$plugin/${plugin}_artefacts/Release/VST3/$plugin.vst3"
+          done
 
-      - name: Install AU for auval
+      - name: Install AUs for auval
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          cp -R build/plugins/Kicker/Kicker_artefacts/Release/AU/Kicker.component ~/Library/Audio/Plug-Ins/Components/
+          for plugin in Kicker Chopper; do
+            cp -R "build/plugins/$plugin/${plugin}_artefacts/Release/AU/$plugin.component" ~/Library/Audio/Plug-Ins/Components/
+          done
           killall -9 AudioComponentRegistrar || true
 
-      - name: Validate AU with auval
-        run: auval -v aumu Kckr Mtrn
+      - name: Validate AUs with auval
+        run: |
+          auval -v aumu Kckr Mtrn
+          auval -v aumu Chop Mtrn
 
-      - name: Validate AU with pluginval (strictness 5)
-        run: >
-          pluginval/pluginval.app/Contents/MacOS/pluginval
-          --strictness-level 5
-          --validate-in-process
-          --output-dir pluginval-logs
-          --validate ~/Library/Audio/Plug-Ins/Components/Kicker.component
+      - name: Validate AUs with pluginval (strictness 5)
+        run: |
+          for plugin in Kicker Chopper; do
+            pluginval/pluginval.app/Contents/MacOS/pluginval \
+              --strictness-level 5 \
+              --validate-in-process \
+              --output-dir pluginval-logs \
+              --validate ~/Library/Audio/Plug-Ins/Components/$plugin.component
+          done
 
       - name: Zip plug-ins
         run: |
-          ditto -c -k --keepParent build/plugins/Kicker/Kicker_artefacts/Release/VST3/Kicker.vst3 Kicker.vst3.zip
-          ditto -c -k --keepParent build/plugins/Kicker/Kicker_artefacts/Release/AU/Kicker.component Kicker.component.zip
+          for plugin in Kicker Chopper; do
+            ditto -c -k --keepParent "build/plugins/$plugin/${plugin}_artefacts/Release/VST3/$plugin.vst3" "$plugin.vst3.zip"
+            ditto -c -k --keepParent "build/plugins/$plugin/${plugin}_artefacts/Release/AU/$plugin.component" "$plugin.component.zip"
+          done
 
-      - name: Upload VST3
+      - name: Upload Kicker VST3
         uses: actions/upload-artifact@v4
         with:
           name: Kicker-vst3-${{ github.sha }}
           path: Kicker.vst3.zip
           retention-days: 7
 
-      - name: Upload AU
+      - name: Upload Kicker AU
         uses: actions/upload-artifact@v4
         with:
           name: Kicker-au-${{ github.sha }}
           path: Kicker.component.zip
+          retention-days: 7
+
+      - name: Upload Chopper VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chopper-vst3-${{ github.sha }}
+          path: Chopper.vst3.zip
+          retention-days: 7
+
+      - name: Upload Chopper AU
+        uses: actions/upload-artifact@v4
+        with:
+          name: Chopper-au-${{ github.sha }}
+          path: Chopper.component.zip
           retention-days: 7
 
       - name: Upload pluginval logs
