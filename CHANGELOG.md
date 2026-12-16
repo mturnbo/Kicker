@@ -4,17 +4,22 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-15
+
 ### Added
-- User presets: Save As, Rename and Delete from the preset menu. Presets are stored one file each in `~/Library/Audio/Presets/mturnbo/Kicker`. The preset name shows a `*` when the sound differs from the saved preset (MTU-77).
-- Spectrum display next to the waveform. It shows the rendered kick on a 20 Hz–20 kHz log axis, with the fundamental marked and shown as Hz and note name (MTU-76).
-- Audio Unit (AU) build, an instrument (`aumu Kckr Mtrn`) installed to `~/Library/Audio/Plug-Ins/Components`, validated with `auval` and pluginval in CI.
+- Audio Unit (AU) build. It's an instrument (`aumu Kckr Mtrn`) installed to `~/Library/Audio/Plug-Ins/Components`, and CI validates it with `auval` and pluginval (MTU-75, #12).
+- Spectrum display next to the waveform. It shows the rendered kick on a 20 Hz–20 kHz log axis, with the settled fundamental marked and shown as Hz and note name (MTU-76, #13).
+- User presets: Save As, Rename and Delete from the preset menu. Presets are stored one file each in `~/Library/Audio/Presets/mturnbo/Kicker`. The preset name shows a `*` when the sound differs from the saved preset (MTU-77, #14).
+
+### Changed
+- Release builds use ThinLTO with a link cache instead of full LTO. The sound is bit-identical, and rebuilds are much faster (MTU-78, #15).
+- CI caches compiler output (ccache), link output and the JUCE/Catch2 downloads. A warm run takes about 1.5 minutes instead of about 3 (MTU-78, #15).
 
 ## [0.9.0] - 2026-12-12
 
 All of v1's features are built. 1.0.0 will follow once the sound has been tuned in Ableton (MTU-71).
 
 ### Added
-- User presets: Save As, Rename and Delete from the preset menu. Presets are stored one file each in `~/Library/Audio/Presets/mturnbo/Kicker`. The preset name shows a `*` when the sound differs from the saved preset (MTU-77).
 - JUCE 8 CMake project producing a VST3 and a standalone app, with Catch2 tests and pluginval checks. Includes an analysis of the 50 reference kicks in `docs/reference-kicks.md` (#1).
 - Kick sound engine:
   - sine-to-triangle body with an exponential pitch sweep and an exponential amp decay
@@ -37,5 +42,6 @@ All of v1's features are built. 1.0.0 will follow once the sound has been tuned 
 ### Changed
 - The KICKER title in the header now uses Racing Sans One. The font is embedded in the plug-in and licensed under the SIL OFL 1.1, which is in `Resources/Fonts/OFL.txt`. The header tagline is capitalised as "Kick Drum Synth" (MTU-73, #8).
 
-[Unreleased]: https://github.com/mturnbo/Kicker/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/mturnbo/Kicker/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/mturnbo/Kicker/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/mturnbo/Kicker/releases/tag/v0.9.0
