@@ -6,7 +6,8 @@
 #include "SampleHandoff.h"
 #include "SamplePlayer.h"
 
-class ChopperAudioProcessor : public juce::AudioProcessor
+class ChopperAudioProcessor : public juce::AudioProcessor,
+                              private juce::AsyncUpdater
 {
 public:
     ChopperAudioProcessor();
@@ -38,9 +39,10 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     // Reads the file on the calling thread (never the audio thread). A refused or unreadable file leaves the
-    // current sample in place and sets the load error.
+    // current sample in place and sets the load error. A loaded sample tells the host the state has changed,
+    // so it offers to save the Set.
     juce::Result loadFile (const juce::File&);
-    // Reads the file on Chopper's loader thread.
+    // Reads the file on Chopper's loader thread. Restoring a state before it finishes cancels it.
     void loadFileAsync (const juce::File&);
     bool isLoading() const { return pendingLoads.load() > 0; }
 
@@ -63,12 +65,18 @@ public:
 
     juce::AudioFormatManager formats;
 
+    // Sends the pending "state changed" notification to the host now rather than on the message thread; for tests.
+    void sendPendingHostNotification() { handleUpdateNowIfNeeded(); }
+
 private:
-    void setSample (std::shared_ptr<const chopper::Sample>);
+    class LoadJob;
+
+    juce::Result loadFileForGeneration (const juce::File&, uint64_t generation, const std::function<bool()>& cancelled);
+    void handleAsyncUpdate() override;
+    void setSample (std::shared_ptr<const chopper::Sample>); // call with sampleLock held
     double currentPlaybackRate() const;
     void matchHostRate(); // call with sampleLock held
 
-    juce::ThreadPool loader { juce::ThreadPoolOptions().withThreadName ("Chopper loader").withNumberOfThreads (1) };
     std::atomic<int> pendingLoads { 0 };
 
     // Guards the members below, on the message and loader threads. The audio thread never takes it: it gets
@@ -77,6 +85,10 @@ private:
     std::shared_ptr<const chopper::Sample> sample;
     juce::String loadError;
     chopper::SampleHandoff handoff;
+    uint64_t stateGeneration = 0; // goes up when a state is restored, so loads requested before it are dropped
+
+    // The host's rate, from prepareToPlay, for the loader thread and state restores.
+    std::atomic<double> hostRate { 44100.0 };
 
     // Audio thread.
     chopper::SamplePlayer player;
@@ -90,6 +102,9 @@ private:
     std::atomic<double> playheadSeconds { -1.0 };
     std::atomic<uint32_t> hitCount { 0 };
     std::atomic<uint32_t> midiNoteCount { 0 };
+
+    // Declared last, so it is destroyed first. The destructor also waits for its job to finish.
+    juce::ThreadPool loader { juce::ThreadPoolOptions().withThreadName ("Chopper loader").withNumberOfThreads (1) };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ChopperAudioProcessor)
 };

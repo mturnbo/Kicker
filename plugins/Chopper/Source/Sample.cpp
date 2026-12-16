@@ -112,16 +112,17 @@ juce::AudioBuffer<float> resample (const juce::AudioBuffer<float>& source, doubl
     return out;
 }
 
-juce::MemoryBlock encodeFlac (const juce::AudioBuffer<float>& audio, double sampleRate)
+juce::MemoryBlock encodeFlac (const juce::AudioBuffer<float>& audio)
 {
     juce::MemoryBlock block;
     juce::FlacAudioFormat flac;
     std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream> (block, false);
     const auto options = juce::AudioFormatWriterOptions()
-                             .withSampleRate (sampleRate)
+                             .withSampleRate (flacContainerRate)
                              .withNumChannels (audio.getNumChannels())
                              .withBitsPerSample (24);
     auto writer = flac.createWriterFor (stream, options);
+    jassert (writer != nullptr);
     if (writer == nullptr)
         return block;
 
@@ -149,18 +150,35 @@ juce::MemoryBlock encodeFlac (const juce::AudioBuffer<float>& audio, double samp
     return block;
 }
 
-bool decodeFlac (const juce::MemoryBlock& block, juce::AudioBuffer<float>& out, double& sampleRate)
+bool decodeFlac (const juce::MemoryBlock& block, juce::AudioBuffer<float>& out, int maxSamples)
 {
     juce::FlacAudioFormat flac;
     std::unique_ptr<juce::AudioFormatReader> reader (
         flac.createReaderFor (new juce::MemoryInputStream (block, false), true));
     // The block comes from a saved state, which may be corrupt: check it before allocating anything.
-    if (reader == nullptr || reader->numChannels < 1 || reader->numChannels > 2 || ! isSupportedSampleRate (reader->sampleRate)
-        || reader->lengthInSamples <= 0 || static_cast<double> (reader->lengthInSamples) > maxSampleSeconds * reader->sampleRate)
+    if (reader == nullptr || reader->numChannels < 1 || reader->numChannels > 2
+        || reader->lengthInSamples <= 0 || reader->lengthInSamples > maxSamples)
         return false;
 
     out.setSize (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
-    sampleRate = reader->sampleRate;
     return reader->read (&out, 0, out.getNumSamples(), 0, true, true);
+}
+
+bool fromBoundedBase64 (const juce::String& text, juce::MemoryBlock& out, size_t maxBytes)
+{
+    // JUCE's format is "<number of bytes>.<base64 characters>".
+    const int dot = text.indexOfChar ('.');
+    if (dot <= 0 || dot > 12)
+        return false;
+    const auto sizeText = text.substring (0, dot);
+    if (! sizeText.containsOnly ("0123456789"))
+        return false;
+
+    const auto declared = static_cast<size_t> (sizeText.getLargeIntValue());
+    const auto encodedChars = static_cast<size_t> (text.length() - dot - 1);
+    if (declared == 0 || declared > maxBytes || declared > (encodedChars * 6 + 7) / 8)
+        return false;
+
+    return out.fromBase64Encoding (text);
 }
 }

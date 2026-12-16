@@ -281,21 +281,36 @@ TEST_CASE ("Unsupported sample rates are refused before anything is allocated")
 TEST_CASE ("Decoding a saved FLAC block refuses audio Chopper would never have saved")
 {
     juce::AudioBuffer<float> out;
-    double rate = 0.0;
 
-    // Longer than 10 s.
-    const auto tooLong = chopper::encodeFlac (testing::makeSignal (1, 8000 * 11, 8000.0), 8000.0);
-    CHECK_FALSE (chopper::decodeFlac (tooLong, out, rate));
+    // Longer than allowed.
+    const auto tooLong = chopper::encodeFlac (testing::makeSignal (1, 8000 * 11, 8000.0));
+    CHECK_FALSE (chopper::decodeFlac (tooLong, out, 8000 * 10));
 
     // More than two channels.
-    const auto surround = chopper::encodeFlac (testing::makeSignal (3, 1000, 44100.0), 44100.0);
-    CHECK_FALSE (chopper::decodeFlac (surround, out, rate));
+    const auto surround = chopper::encodeFlac (testing::makeSignal (3, 1000, 44100.0));
+    CHECK_FALSE (chopper::decodeFlac (surround, out, 441000));
 
     // Not FLAC at all.
     const juce::MemoryBlock junk ("not flac", 8);
-    CHECK_FALSE (chopper::decodeFlac (junk, out, rate));
+    CHECK_FALSE (chopper::decodeFlac (junk, out, 441000));
 
-    const auto good = chopper::encodeFlac (testing::makeSignal (2, 1000, 44100.0), 44100.0);
-    CHECK (chopper::decodeFlac (good, out, rate));
-    CHECK (rate == 44100.0);
+    const auto good = chopper::encodeFlac (testing::makeSignal (2, 1000, 44100.0));
+    CHECK (chopper::decodeFlac (good, out, 441000));
+    CHECK (out.getNumSamples() == 1000);
+}
+
+TEST_CASE ("Base64 audio data is refused if its declared size is too big or doesn't match the text")
+{
+    juce::MemoryBlock block ("abcdefgh", 8);
+    const auto encoded = block.toBase64Encoding();
+    juce::MemoryBlock out;
+    CHECK (chopper::fromBoundedBase64 (encoded, out, 1024));
+    CHECK (out == block);
+
+    CHECK_FALSE (chopper::fromBoundedBase64 (encoded, out, 4));                     // over the limit
+    CHECK_FALSE (chopper::fromBoundedBase64 ("2000000000.AAAA", out, chopper::maxFlacBytes)); // huge size claimed
+    CHECK_FALSE (chopper::fromBoundedBase64 ("1000.AAAA", out, chopper::maxFlacBytes));       // more than the text holds
+    CHECK_FALSE (chopper::fromBoundedBase64 ("-5.AAAA", out, chopper::maxFlacBytes));
+    CHECK_FALSE (chopper::fromBoundedBase64 ("no dot", out, chopper::maxFlacBytes));
+    CHECK_FALSE (chopper::fromBoundedBase64 ("99999999999999999999.AAAA", out, chopper::maxFlacBytes));
 }

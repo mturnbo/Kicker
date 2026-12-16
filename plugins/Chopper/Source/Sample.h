@@ -43,7 +43,19 @@ std::variant<std::shared_ptr<const Sample>, juce::String> makeSample (const juce
 // Resamples every channel from one rate to another. The length scales with the rate ratio, rounded.
 juce::AudioBuffer<float> resample (const juce::AudioBuffer<float>&, double fromRate, double toRate);
 
-// Lossless 24-bit FLAC, for keeping the sample inside the plug-in's state.
-juce::MemoryBlock encodeFlac (const juce::AudioBuffer<float>&, double sampleRate);
-bool decodeFlac (const juce::MemoryBlock&, juce::AudioBuffer<float>& out, double& sampleRate);
+// Lossless 24-bit FLAC, for keeping the sample inside the plug-in's state. The stream is always written at
+// flacContainerRate, which every FLAC encoder setting accepts; the sample's real rate is stored beside it.
+inline constexpr double flacContainerRate = 48000.0;
+juce::MemoryBlock encodeFlac (const juce::AudioBuffer<float>&);
+// Fails, before allocating the audio, on anything but 1 or 2 channels of 1 to maxSamples samples.
+bool decodeFlac (const juce::MemoryBlock&, juce::AudioBuffer<float>& out, int maxSamples);
+
+// The most audio a sample can hold: 10 s at the highest supported rate.
+inline constexpr int maxSampleLength = static_cast<int> (maxSampleSeconds * maxSampleRate);
+// Generous upper bound for one sample's FLAC data (two channels of 24-bit audio, uncompressed, plus headers).
+inline constexpr size_t maxFlacBytes = static_cast<size_t> (maxSampleLength) * 2 * 3 + (1 << 20);
+
+// MemoryBlock::fromBase64Encoding, but refuses a declared size that is over maxBytes or more than the encoded
+// text can hold, instead of allocating it.
+bool fromBoundedBase64 (const juce::String&, juce::MemoryBlock& out, size_t maxBytes);
 }
