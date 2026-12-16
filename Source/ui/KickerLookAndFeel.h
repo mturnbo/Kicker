@@ -25,7 +25,7 @@ inline constexpr float wordmarkHeight = 30.0f;
 inline constexpr float panelTitleFont = 10.5f;
 inline constexpr float labelFont = 12.0f;
 inline constexpr float valueFont = 11.0f;
-inline constexpr float valueFieldWidthRatio = 0.6f; // of the knob's column
+inline constexpr int valueFieldWidth = 52; // fits "20.0 kHz" with padding
 inline constexpr int valueFieldHeight = 17;
 inline constexpr float valueFieldCorner = 4.0f;
 }

@@ -45,7 +45,7 @@ TEST_CASE ("Parameter defaults match KickParams")
     KickerAudioProcessor processor;
     const kicker::KickParams defaults;
 
-    REQUIRE (processor.getParameters().size() == 13);
+    REQUIRE (processor.getParameters().size() == 14);
 
     CHECK_THAT (getParameter (processor, kicker::paramIds::tune), WithinRel (defaults.tuneHz, 1.0e-4f));
     CHECK_THAT (getParameter (processor, kicker::paramIds::shape), WithinAbs (defaults.shape * 100.0f, 1.0e-4));
@@ -60,6 +60,7 @@ TEST_CASE ("Parameter defaults match KickParams")
     CHECK_THAT (getParameter (processor, kicker::paramIds::tone), WithinRel (defaults.toneHz, 1.0e-4f));
     CHECK_THAT (getParameter (processor, kicker::paramIds::level), WithinAbs (defaults.levelDb, 1.0e-4));
     CHECK_THAT (getParameter (processor, kicker::paramIds::velSens), WithinRel (defaults.velocitySensitivity * 100.0f, 1.0e-4f));
+    CHECK_THAT (getParameter (processor, kicker::paramIds::hold), WithinAbs (defaults.holdMs, 0.0));
 
     // Host default (normalised) must round-trip to the same plain value.
     for (auto* parameter : processor.getParameters())
@@ -114,6 +115,7 @@ TEST_CASE ("State round-trips through save and load")
     setParameter (original, kicker::paramIds::tone, 6000.0f);
     setParameter (original, kicker::paramIds::level, -6.0f);
     setParameter (original, kicker::paramIds::velSens, 0.0f);
+    setParameter (original, kicker::paramIds::hold, 75.0f);
 
     juce::MemoryBlock saved;
     original.getStateInformation (saved);
@@ -128,6 +130,65 @@ TEST_CASE ("State round-trips through save and load")
         CHECK_THAT (restored.state.getRawParameterValue (id)->load(), WithinAbs (original.state.getRawParameterValue (id)->load(), 0.0));
         CHECK_FALSE (juce::approximatelyEqual (restored.state.getRawParameterValue (id)->load(), KickerAudioProcessor().state.getRawParameterValue (id)->load()));
     }
+}
+
+TEST_CASE ("Parameter IDs are stable, with Hold added last")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+
+    const juce::StringArray expected { "tune", "shape", "decay", "sweep", "sweepTime", "clickLevel", "clickTone",
+                                       "clickLength", "drive", "driveMode", "tone", "level", "velSens", "hold" };
+    juce::StringArray ids;
+    for (auto* parameter : processor.getParameters())
+        ids.add (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
+    CHECK (ids == expected);
+
+    // Hold is new in this version, so AU hosts get a higher version hint for it than for the originals.
+    auto* hold = dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (kicker::paramIds::hold));
+    auto* tune = dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (kicker::paramIds::tune));
+    CHECK (hold->getVersionHint() > tune->getVersionHint());
+}
+
+TEST_CASE ("Hold covers 0 to 200 ms, defaults to 0 and is easy to set short")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* hold = processor.state.getParameter (kicker::paramIds::hold);
+
+    CHECK_THAT (hold->convertFrom0to1 (0.0f), WithinAbs (0.0, 0.0));
+    CHECK_THAT (hold->convertFrom0to1 (1.0f), WithinAbs (200.0, 1.0e-3));
+    CHECK_THAT (hold->convertFrom0to1 (hold->getDefaultValue()), WithinAbs (0.0, 0.0));
+    CHECK_THAT (hold->convertFrom0to1 (0.5f), WithinAbs (40.0, 1.0e-2)); // half the knob is 0-40 ms
+    CHECK (hold->getText (hold->convertTo0to1 (25.0f), 32) == "25 ms");
+    CHECK_THAT (hold->convertFrom0to1 (hold->getValueForText ("120")), WithinAbs (120.0, 1.0e-2));
+}
+
+TEST_CASE ("State saved before Hold existed loads with Hold at 0")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+
+    KickerAudioProcessor older;
+    setParameter (older, kicker::paramIds::decay, 650.0f);
+    juce::MemoryBlock saved;
+    older.getStateInformation (saved);
+
+    // Remove Hold from the saved XML, as a session saved by 0.10.0 or earlier would be.
+    auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), static_cast<int> (saved.getSize()));
+    REQUIRE (xml != nullptr);
+    auto* holdElement = xml->getChildByAttribute ("id", kicker::paramIds::hold);
+    REQUIRE (holdElement != nullptr);
+    xml->removeChildElement (holdElement, true);
+    REQUIRE (xml->getChildByAttribute ("id", kicker::paramIds::hold) == nullptr);
+    juce::MemoryBlock oldState;
+    juce::AudioProcessor::copyXmlToBinary (*xml, oldState);
+
+    KickerAudioProcessor restored;
+    setParameter (restored, kicker::paramIds::hold, 120.0f);
+    restored.setStateInformation (oldState.getData(), static_cast<int> (oldState.getSize()));
+
+    CHECK_THAT (getParameter (restored, kicker::paramIds::hold), WithinAbs (0.0, 0.0));
+    CHECK_THAT (getParameter (restored, kicker::paramIds::decay), WithinAbs (650.0, 1.0e-2));
 }
 
 TEST_CASE ("Loading garbage state leaves defaults in place")

@@ -4,6 +4,9 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Added
+- Hold stage in the amp envelope: the kick stays at full level for 0–200 ms before Decay starts. The Hold knob sits next to Decay. The pitch sweep is unaffected, and Hold defaults to 0, so existing sessions, presets and the factory presets sound exactly as before (MTU-79).
+
 ## [0.10.0] - 2026-12-15
 
 ### Added

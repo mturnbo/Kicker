@@ -22,6 +22,7 @@ inline constexpr auto driveMode = "driveMode";
 inline constexpr auto tone = "tone";
 inline constexpr auto level = "level";
 inline constexpr auto velSens = "velSens";
+inline constexpr auto hold = "hold";
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -47,5 +48,6 @@ private:
     std::atomic<float>* tone;
     std::atomic<float>* level;
     std::atomic<float>* velSens;
+    std::atomic<float>* hold;
 };
 }

@@ -11,7 +11,7 @@ namespace kicker
 // On retrigger the ringing hit is moved to a tail slot and faded out over ~2 ms.
 //
 // Parameter changes:
-// - Latched at note-on: Tune, Shape, Decay, Sweep, Sweep Time, Click Level/Tone/Length, Vel Sens.
+// - Latched at note-on: Tune, Shape, Hold, Decay, Sweep, Sweep Time, Click Level/Tone/Length, Vel Sens.
 //   These shape a single hit, so a change applies from the next note.
 // - Smoothed per sample (~10 ms): Drive, Tone, Level. These act on the output and can move mid-note
 //   without zipper noise.

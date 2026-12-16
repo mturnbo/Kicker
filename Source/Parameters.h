@@ -16,7 +16,8 @@ struct KickParams
 {
     float tuneHz = 55.0f;          // settled pitch of the body
     float shape = 0.0f;            // 0 = sine, 1 = triangle
-    float decayMs = 280.0f;        // amp envelope reaches -60 dB at this time
+    float holdMs = 0.0f;           // amp stays at full level this long before the decay starts
+    float decayMs = 280.0f;        // amp envelope falls 60 dB over this time, starting after Hold
     float sweepSemitones = 36.0f;  // starting pitch offset above Tune
     float sweepTimeMs = 25.0f;     // time constant of the pitch envelope (settles within 10% in ~3x this)
     float clickLevel = 0.5f;       // 0..1

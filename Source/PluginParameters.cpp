@@ -5,6 +5,8 @@ namespace kicker
 namespace
 {
 constexpr int parameterVersion = 1;
+// Parameters added after the first release get a higher version, so AU hosts treat them as new.
+constexpr int holdParameterVersion = 2;
 
 juce::NormalisableRange<float> skewedRange (float min, float max, float centre, float interval = 0.0f)
 {
@@ -39,9 +41,10 @@ std::unique_ptr<juce::AudioParameterFloat> makeFloat (const char* id,
                                                       float defaultValue,
                                                       const char* label,
                                                       juce::String (*toText) (float, int),
-                                                      float (*fromText) (const juce::String&) = textToFloat)
+                                                      float (*fromText) (const juce::String&) = textToFloat,
+                                                      int version = parameterVersion)
 {
-    return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, parameterVersion },
+    return std::make_unique<juce::AudioParameterFloat> (juce::ParameterID { id, version },
                                                         name,
                                                         range,
                                                         defaultValue,
@@ -80,6 +83,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (makeFloat (paramIds::tone, "Tone", skewedRange (200.0f, 20000.0f, 2000.0f), defaults.toneHz, "Hz", hzToText, textToHz));
     layout.add (makeFloat (paramIds::level, "Level", { -24.0f, 6.0f, 0.1f }, defaults.levelDb, "dB", dbToText));
     layout.add (makeFloat (paramIds::velSens, "Vel Sens", { 0.0f, 100.0f }, defaults.velocitySensitivity * 100.0f, "%", percentToText));
+    layout.add (makeFloat (paramIds::hold, "Hold", skewedRange (0.0f, 200.0f, 40.0f), defaults.holdMs, "ms", msToText, textToFloat, holdParameterVersion));
 
     return layout;
 }
@@ -97,7 +101,8 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& state)
       driveMode (getRaw (state, paramIds::driveMode)),
       tone (getRaw (state, paramIds::tone)),
       level (getRaw (state, paramIds::level)),
-      velSens (getRaw (state, paramIds::velSens))
+      velSens (getRaw (state, paramIds::velSens)),
+      hold (getRaw (state, paramIds::hold))
 {
 }
 
@@ -106,6 +111,7 @@ KickParams ParameterReader::read() const
     KickParams p;
     p.tuneHz = tune->load();
     p.shape = shape->load() / 100.0f;
+    p.holdMs = hold->load();
     p.decayMs = decay->load();
     p.sweepSemitones = sweep->load();
     p.sweepTimeMs = sweepTime->load();
