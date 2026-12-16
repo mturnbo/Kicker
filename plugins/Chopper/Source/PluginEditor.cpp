@@ -63,7 +63,7 @@ void ChopperAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (suite::colours::muted);
     g.setFont (suite::fonts::ui (11.0f));
-    g.drawText (juce::String::fromUTF8 ("Load sample\xe2\x80\xa6 or drop a WAV, AIFF or MP3 up to 10 s onto the window"),
+    g.drawText (juce::String::fromUTF8 ("Load sample\xe2\x80\xa6 or drop a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s onto the window"),
                 hintBounds, juce::Justification::centred);
 }
 
@@ -76,7 +76,7 @@ void ChopperAudioProcessorEditor::resized()
 
 void ChopperAudioProcessorEditor::chooseFile()
 {
-    fileChooser = std::make_unique<juce::FileChooser> ("Load a sample", juce::File(), "*.wav;*.aif;*.aiff;*.mp3");
+    fileChooser = std::make_unique<juce::FileChooser> ("Load a sample", juce::File(), "*.wav;*.aif;*.aiff;*.mp3;*.flac;*.m4a;*.caf");
     fileChooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
                               [safeThis = juce::Component::SafePointer (this)] (const juce::FileChooser& chooser)
                               {

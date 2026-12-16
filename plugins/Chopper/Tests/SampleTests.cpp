@@ -47,11 +47,73 @@ TEST_CASE ("A stereo 24-bit AIFF loads with both channels")
     CHECK (testing::buffersEqual (sample->original, testing::readAudioFile (file)));
 }
 
-TEST_CASE ("MP3 files can be decoded on this platform")
+TEST_CASE ("A FLAC file loads with its exact audio")
+{
+    testing::TemporaryFolder folder;
+    const auto audio = testing::makeSignal (2, 22050, 44100.0);
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("break.flac"), audio, 44100.0, 24);
+
+    ChopperAudioProcessor processor;
+    REQUIRE (processor.loadFile (file).wasOk());
+    const auto sample = processor.getSample();
+    REQUIRE (sample != nullptr);
+    CHECK (sample->fileName == "break.flac");
+    CHECK (sample->original.getNumChannels() == 2);
+    CHECK (testing::buffersEqual (sample->original, testing::readAudioFile (file)));
+}
+
+TEST_CASE ("Apple Lossless loads from .m4a and .caf, sample for sample")
+{
+    testing::TemporaryFolder folder;
+    const auto wav = testing::writeAudioFile (folder.directory.getChildFile ("source.wav"),
+                                              testing::makeSignal (2, 30000, 48000.0), 48000.0);
+    const auto expected = testing::readAudioFile (wav);
+
+    for (const char* name : { "loop.m4a", "loop.caf" })
+    {
+        CAPTURE (name);
+        const auto alac = testing::convertToAppleLossless (wav, folder.directory.getChildFile (name));
+        if (! alac.existsAsFile())
+        {
+            WARN ("Skipped: afconvert couldn't make an Apple Lossless file on this machine");
+            continue;
+        }
+
+        ChopperAudioProcessor processor;
+        REQUIRE (processor.loadFile (alac).wasOk());
+        const auto sample = processor.getSample();
+        REQUIRE (sample != nullptr);
+        CHECK (sample->originalSampleRate == 48000.0);
+        CHECK (testing::buffersEqual (sample->original, expected)); // lossless
+    }
+}
+
+TEST_CASE ("A FLAC or Apple Lossless file over 10 s is refused too")
+{
+    testing::TemporaryFolder folder;
+    ChopperAudioProcessor processor;
+
+    const auto flac = testing::writeAudioFile (folder.directory.getChildFile ("long.flac"),
+                                               testing::makeSignal (1, 44100 * 11, 44100.0), 44100.0);
+    CHECK_THAT (processor.loadFile (flac).getErrorMessage().toStdString(), ContainsSubstring ("up to 10 s"));
+
+    const auto wav = testing::writeAudioFile (folder.directory.getChildFile ("long.wav"),
+                                              testing::makeSignal (1, 44100 * 11, 44100.0), 44100.0);
+    if (const auto alac = testing::convertToAppleLossless (wav, folder.directory.getChildFile ("long.m4a")); alac.existsAsFile())
+        CHECK_THAT (processor.loadFile (alac).getErrorMessage().toStdString(), ContainsSubstring ("up to 10 s"));
+    CHECK (processor.getSample() == nullptr);
+}
+
+TEST_CASE ("MP3, FLAC and Apple Lossless files can be decoded on this platform")
 {
     juce::AudioFormatManager formats;
     chopper::registerSampleFormats (formats);
-    CHECK (formats.findFormatForFileExtension ("mp3") != nullptr);
+    for (const char* extension : { "mp3", "flac", "m4a", "caf" })
+    {
+        CAPTURE (extension);
+        CHECK (formats.findFormatForFileExtension (extension) != nullptr);
+        CHECK (chopper::isSupportedSampleFile (juce::File ("/tmp/loop").withFileExtension (extension)));
+    }
     CHECK (chopper::isSupportedSampleFile (juce::File ("/tmp/loop.mp3")));
     CHECK (chopper::isSupportedSampleFile (juce::File ("/tmp/LOOP.AIF")));
     CHECK_FALSE (chopper::isSupportedSampleFile (juce::File ("/tmp/notes.txt")));

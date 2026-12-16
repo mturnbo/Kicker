@@ -16,7 +16,7 @@ juce::String formatSeconds (double seconds)
 
 void registerSampleFormats (juce::AudioFormatManager& formats)
 {
-    // registerBasicFormats adds Core Audio on macOS, which decodes MP3.
+    // registerBasicFormats adds FLAC everywhere and Core Audio on macOS, which decodes MP3 and Apple Lossless.
     formats.registerBasicFormats();
 }
 
@@ -27,7 +27,7 @@ bool isSupportedSampleRate (double rate)
 
 bool isSupportedSampleFile (const juce::File& file)
 {
-    return file.hasFileExtension ("wav;aif;aiff;mp3");
+    return file.hasFileExtension ("wav;aif;aiff;mp3;flac;m4a;caf");
 }
 
 std::variant<std::shared_ptr<const Sample>, juce::String> readSampleFile (const juce::File& file,
@@ -38,11 +38,11 @@ std::variant<std::shared_ptr<const Sample>, juce::String> readSampleFile (const 
     if (! file.existsAsFile())
         return "Couldn't find " + name + ".";
     if (! isSupportedSampleFile (file))
-        return "Couldn't open " + name + ". Chopper takes WAV, AIFF or MP3 files.";
+        return "Couldn't open " + name + ". Chopper takes WAV, AIFF, MP3, FLAC or Apple Lossless files.";
 
     std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
     if (reader == nullptr)
-        return "Couldn't read " + name + ". Chopper takes WAV, AIFF or MP3 files.";
+        return "Couldn't read " + name + ". Chopper takes WAV, AIFF, MP3, FLAC or Apple Lossless files.";
     if (! isSupportedSampleRate (reader->sampleRate))
         return name + " has an unsupported sample rate.";
 

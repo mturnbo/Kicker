@@ -4,7 +4,7 @@ Chopper is a sample chopper instrument (VST3 and Audio Unit) for macOS, built wi
 
 Current version: **0.1.0** (in development). See [CHANGELOG.md](CHANGELOG.md).
 
-What works so far: loading a sample (Load sample… or drag and drop; WAV, AIFF or MP3, mono or stereo, up to 10 s) and showing it with its waveform and a timeline. Any MIDI note, or the Play bar, plays the whole sample one-shot (velocity sets the level), with a playhead on the waveform. The sample is saved inside the plug-in's state, so a saved Live Set keeps it even if the file moves. The pads and segments come next. Chopper has no factory presets.
+What works so far: loading a sample (Load sample… or drag and drop; WAV, AIFF, MP3, FLAC or Apple Lossless (.m4a or .caf), mono or stereo, up to 10 s) and showing it with its waveform and a timeline. Any MIDI note, or the Play bar, plays the whole sample one-shot (velocity sets the level), with a playhead on the waveform. The sample is saved inside the plug-in's state, so a saved Live Set keeps it even if the file moves. The pads and segments come next. Chopper has no factory presets.
 
 ## Build
 

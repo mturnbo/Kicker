@@ -39,7 +39,7 @@ TEST_CASE ("With no sample the display asks for one")
     EditorFixture f;
     auto& display = f.editor->getSampleDisplay();
     CHECK (display.isShowingEmptyPrompt());
-    CHECK (chopper::ui::SampleDisplay::emptyPrompt == "Drop a WAV, AIFF or MP3 up to 10 s");
+    CHECK (chopper::ui::SampleDisplay::emptyPrompt == "Drop a WAV, AIFF, MP3, FLAC or ALAC up to 10 s");
     CHECK (display.getPeaks().empty());
     CHECK (display.getLoadButton().isVisible());
 }
@@ -85,12 +85,15 @@ TEST_CASE ("A refused file shows its message and keeps the waveform")
     CHECK (display.getErrorText().contains ("up to 10 s"));
 }
 
-TEST_CASE ("The window takes one dropped WAV, AIFF or MP3 file")
+TEST_CASE ("The window takes one dropped WAV, AIFF, MP3, FLAC or Apple Lossless file")
 {
     EditorFixture f;
     CHECK (f.editor->isInterestedInFileDrag ({ "/tmp/a.wav" }));
     CHECK (f.editor->isInterestedInFileDrag ({ "/tmp/a.aiff" }));
     CHECK (f.editor->isInterestedInFileDrag ({ "/tmp/a.mp3" }));
+    CHECK (f.editor->isInterestedInFileDrag ({ "/tmp/a.flac" }));
+    CHECK (f.editor->isInterestedInFileDrag ({ "/tmp/a.m4a" }));
+    CHECK (f.editor->isInterestedInFileDrag ({ "/tmp/a.caf" }));
     CHECK_FALSE (f.editor->isInterestedInFileDrag ({ "/tmp/a.txt" }));
     CHECK_FALSE (f.editor->isInterestedInFileDrag ({ "/tmp/a.wav", "/tmp/b.wav" }));
 

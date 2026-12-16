@@ -25,7 +25,7 @@ struct Sample
     double lengthSeconds() const { return original.getNumSamples() / originalSampleRate; }
 };
 
-// WAV, AIFF and FLAC everywhere; on macOS also MP3 (and other system formats) through Core Audio.
+// WAV, AIFF and FLAC everywhere; on macOS also MP3 and Apple Lossless (.m4a, .caf) through Core Audio.
 void registerSampleFormats (juce::AudioFormatManager&);
 bool isSupportedSampleFile (const juce::File&);
 

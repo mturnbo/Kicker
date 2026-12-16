@@ -33,7 +33,7 @@ constexpr std::array<TimelineSpacing, 6> spacings { {
 constexpr size_t defaultSpacing = 3;
 }
 
-const juce::String SampleDisplay::emptyPrompt = "Drop a WAV, AIFF or MP3 up to 10 s";
+const juce::String SampleDisplay::emptyPrompt = "Drop a WAV, AIFF, MP3, FLAC or ALAC up to 10 s";
 
 TimelineSpacing chooseTimelineSpacing (double lengthSeconds, float widthPixels)
 {
@@ -53,7 +53,7 @@ TimelineSpacing chooseTimelineSpacing (double lengthSeconds, float widthPixels)
 
 SampleDisplay::SampleDisplay()
 {
-    loadButton.setTooltip ("Choose a WAV, AIFF or MP3 file up to 10 s, or drop one onto the window");
+    loadButton.setTooltip ("Choose a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s, or drop one onto the window");
     addAndMakeVisible (loadButton);
 }
 

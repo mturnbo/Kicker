@@ -32,12 +32,14 @@ inline juce::AudioBuffer<float> makeSignal (int channels, int numSamples, double
     return buffer;
 }
 
-// Writes audio to a file in the format its extension names (wav or aiff).
+// Writes audio to a file in the format its extension names (wav, flac or aiff).
 inline juce::File writeAudioFile (const juce::File& file, const juce::AudioBuffer<float>& audio, double sampleRate, int bits = 16)
 {
     std::unique_ptr<juce::AudioFormat> format;
     if (file.hasFileExtension ("wav"))
         format = std::make_unique<juce::WavAudioFormat>();
+    else if (file.hasFileExtension ("flac"))
+        format = std::make_unique<juce::FlacAudioFormat>();
     else
         format = std::make_unique<juce::AiffAudioFormat>();
 
@@ -63,6 +65,19 @@ inline juce::AudioBuffer<float> readAudioFile (const juce::File& file)
     juce::AudioBuffer<float> audio (static_cast<int> (reader->numChannels), static_cast<int> (reader->lengthInSamples));
     reader->read (&audio, 0, audio.getNumSamples(), 0, true, true);
     return audio;
+}
+
+// Converts a WAV to Apple Lossless with macOS's afconvert: an .m4a or a .caf, as the output's extension says.
+// Returns a non-existent file if the conversion failed.
+inline juce::File convertToAppleLossless (const juce::File& wav, const juce::File& output)
+{
+    const auto container = output.hasFileExtension ("caf") ? "caff" : "m4af";
+    juce::ChildProcess process;
+    if (! process.start (juce::StringArray { "/usr/bin/afconvert", "-f", container, "-d", "alac",
+                                             wav.getFullPathName(), output.getFullPathName() }))
+        return {};
+    process.waitForProcessToFinish (30000);
+    return process.getExitCode() == 0 ? output : juce::File();
 }
 
 inline bool buffersEqual (const juce::AudioBuffer<float>& a, const juce::AudioBuffer<float>& b)
