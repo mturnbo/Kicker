@@ -163,18 +163,22 @@ TEST_CASE ("Spectrum display sits beside the waveform inside the fixed window")
     KickerAudioProcessor processor;
     std::unique_ptr<KickerAudioProcessorEditor> editor (dynamic_cast<KickerAudioProcessorEditor*> (processor.createEditor()));
 
-    CHECK (editor->getWidth() == 760);
-    CHECK (editor->getHeight() == 584);
+    CHECK (editor->getWidth() == 910);
+    CHECK (editor->getHeight() == 646);
 
     const auto wave = editor->getWaveformDisplay().getBounds();
     const auto spectrum = editor->getSpectrumDisplay().getBounds();
-    const juce::Rectangle<int> panel (16, 68, 728, 144);
+    const juce::Rectangle<int> panel (16, 56, 878, 178);
+    CHECK (editor->getDisplayBounds() == panel);
     CHECK (panel.contains (wave));
     CHECK (panel.contains (spectrum));
     CHECK (! wave.intersects (spectrum));
     CHECK (wave.getY() == spectrum.getY());
     CHECK (wave.getWidth() > spectrum.getWidth());
-    CHECK (spectrum.getWidth() >= 250);
+    CHECK (spectrum.getWidth() >= 180);
+    CHECK (wave.getRight() < spectrum.getX()); // room for the divider
+    CHECK (wave.getX() == panel.getX());
+    CHECK (spectrum.getRight() == panel.getRight());
 }
 
 TEST_CASE ("Spectrum follows the waveform and only recomputes when the kick changes")

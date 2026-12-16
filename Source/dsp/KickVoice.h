@@ -67,6 +67,13 @@ private:
 // Time from note-on until the amp envelope is 60 dB down, including Hold and the tail.
 float envelopeLengthMs (const KickParams& params);
 
+// Level of the amp envelope (without its 0.5 ms attack) at tMs after note-on, in dB below full level,
+// as the voice applies it; for drawing the envelope.
+float ampEnvelopeDb (const KickParams& params, float tMs);
+
+// Point (ms after note-on) where the tail takes over from the body decay, or a negative value with the tail off.
+float tailTakeoverMs (const KickParams& params);
+
 // Time from note-on until the voice goes silent (both envelopes below its -100 dB cut-off).
 float hitLengthMs (const KickParams& params);
 

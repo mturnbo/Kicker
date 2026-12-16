@@ -64,6 +64,7 @@ void KickerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         position = eventPosition;
         voice.trigger (message.getVelocity());
         ++hitCount;
+        ++midiNoteCount;
     }
 
     voice.render (left + position, numSamples - position);

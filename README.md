@@ -24,11 +24,40 @@ The build copies `Kicker.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `Kicker.c
 
 To render one kick to a WAV file for listening or analysis: `build/KickerRender /tmp/kick.wav [hold=20 decay=300 tail=0.1 taildecay=1500 ...]`. Run it with no arguments for the list of names; an unknown name stops it with exit status 2 and no file.
 
-To regenerate the UI snapshot at `/tmp/kicker_ui.png` (2x scale), run `build/Tests/KickerTests "[snapshot]"`, then copy it to `docs/ui-snapshot.png`.
+To regenerate the UI snapshots at 2x scale, run `build/Tests/KickerTests "[snapshot]"`. It writes `/tmp/kicker_ui.png` (Techno Rumble) and `/tmp/kicker_ui_tail.png` (Sub Boom with a long tail); copy them to `docs/ui-snapshot.png` and `docs/ui-snapshot-tail.png`.
 
 Presets: click the preset name for the menu. It has the factory presets, your own presets, and Save As…, Rename… and Delete…. Your presets are saved one file each (`<Name>.kickerpreset`) in `~/Library/Audio/Presets/mturnbo/Kicker`. Back up that folder to keep them. A `*` after the preset name means the sound has changed since the preset was loaded or saved. See [docs/presets.md](docs/presets.md).
 
 Reference sound analysis: [docs/reference-kicks.md](docs/reference-kicks.md).
+
+## Shared UI (suite_ui)
+
+The look (colours, fonts, knobs, cards and the other controls) lives in a JUCE module at [`modules/suite_ui`](modules/suite_ui), so other instruments and effects can share it unchanged. It knows nothing about Kicker; Kicker's layout, displays and colour choices stay in `Source/`.
+
+The module provides:
+- `suite::colours`, `suite::palette` (violet, teal, yellow, orange, rose, blue, green, pink) and `suite::sizes`: the theme values.
+- `suite::fonts`: Inter (UI text) and JetBrains Mono (values), embedded in the module under the SIL Open Font License (`fonts/*-OFL.txt`).
+- `suite::SuiteLookAndFeel`: ring knobs in each control's accent colour, typed-value editors, popup menus, dialogs, scrollbars and tooltips.
+- Components: `Header` (wordmark, `PresetPill`, version), `ModuleCard`, `KnobRow`, `SegmentedControl` (for a choice parameter), `FlowGlyph` (`>` and `+` between cards) and `PlayBar` (play button and MIDI-in light), plus `drawCard()` and `drawLegend()`.
+
+To use it in a new plug-in:
+
+```cmake
+add_subdirectory(path/to/modules/suite_ui)
+target_link_libraries(MyPlugin PRIVATE suite_ui)
+```
+
+```cpp
+#include <suite_ui/suite_ui.h>
+
+// In the editor:
+suite::SuiteLookAndFeel lookAndFeel;              // setLookAndFeel (&lookAndFeel) in the constructor
+suite::ModuleCard filter { 1, "Filter", suite::palette::teal };
+suite::KnobRow cutoff { state, "cutoff", "Cutoff", suite::palette::teal };
+filter.addRow (cutoff, suite::KnobRow::height);    // rows sit 62 px apart
+```
+
+Give each module of a plug-in its own palette colour, and keep a plug-in's wordmark font in the plug-in. The `SuiteUiStandalone` test builds the module with no Kicker code to keep it independent.
 
 ## Versioning
 
@@ -51,4 +80,4 @@ Kicker's own source code is released under the [MIT License](LICENSE).
 
 Built plug-ins also contain the JUCE framework. JUCE is fetched at build time and isn't part of this repository. It's dual-licensed under the [AGPLv3](https://www.gnu.org/licenses/agpl-3.0.en.html) or the commercial [JUCE 8 licence](https://juce.com/legal/juce-8-licence/), so a distributed binary has to satisfy one of those two.
 
-The bundled Racing Sans One font is under the [SIL Open Font License 1.1](Resources/Fonts/OFL.txt).
+The bundled fonts are under the SIL Open Font License 1.1: Racing Sans One ([licence](Resources/Fonts/OFL.txt)), Inter ([licence](modules/suite_ui/fonts/Inter-OFL.txt)) and JetBrains Mono ([licence](modules/suite_ui/fonts/JetBrainsMono-OFL.txt)).

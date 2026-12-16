@@ -3,7 +3,7 @@
 #include <cmath>
 
 #include "dsp/KickVoice.h"
-#include "ui/KickerLookAndFeel.h"
+#include "ui/KickerTheme.h"
 
 namespace kicker::ui
 {
@@ -83,35 +83,134 @@ void WaveformDisplay::update (double now)
     }
 }
 
+juce::String WaveformDisplay::lengthText() const
+{
+    return lengthSeconds < 1.0 ? juce::String (juce::roundToInt (lengthSeconds * 1000.0)) + " ms"
+                               : juce::String (lengthSeconds, 1) + " s";
+}
+
+namespace
+{
+// A label on the plot, on a dark backing so it stays readable over the waveform.
+void drawPlotLabel (juce::Graphics& g, const juce::String& text, juce::Colour colour, juce::Point<float> topLeft)
+{
+    const auto font = suite::fonts::mono (10.0f);
+    const auto box = juce::Rectangle<float> (topLeft.x, topLeft.y, suite::textWidth (font, text) + 8.0f, 14.0f);
+    g.setColour (suite::colours::card.withAlpha (0.85f));
+    g.fillRoundedRectangle (box, 3.0f);
+    g.setColour (colour);
+    g.setFont (font);
+    g.drawText (text, box, juce::Justification::centred);
+}
+
+// One decimal below 10, whole numbers above, and no trailing ".0": "8", "2.5", "36", "120".
+juce::String shortNumber (float value)
+{
+    if (value >= 9.95f)
+        return juce::String (juce::roundToInt (value));
+    const auto text = juce::String (value, 1);
+    return text.endsWith (".0") ? text.dropLastCharacters (2) : text;
+}
+}
+
+juce::String WaveformDisplay::pitchText() const
+{
+    if (shownParams.sweepSemitones < 0.05f)
+        return "pitch flat";
+
+    // Time is the exponential decay's time constant: the offset is down to 37 % (not zero) after one τ.
+    return "pitch +" + shortNumber (shownParams.sweepSemitones) + juce::String::fromUTF8 (" st \xc2\xb7 \xcf\x84 ")
+         + shortNumber (shownParams.sweepTimeMs) + " ms";
+}
+
+juce::String WaveformDisplay::clickText() const
+{
+    return "click " + shortNumber (shownParams.clickLengthMs) + " ms";
+}
+
+juce::Rectangle<float> WaveformDisplay::plotArea() const
+{
+    return getLocalBounds().toFloat().withTrimmedLeft (16.0f).withTrimmedRight (14.0f).withTrimmedTop (38.0f).withTrimmedBottom (16.0f);
+}
+
 void WaveformDisplay::paint (juce::Graphics& g)
 {
-    // The editor draws the panel behind this display and the spectrum display.
+    // The editor draws the card behind this display and the spectrum display.
     const auto bounds = getLocalBounds().toFloat();
+    const auto header = bounds.withTrimmedLeft (16.0f).withTrimmedRight (14.0f).withY (12.0f).withHeight (14.0f);
+    suite::drawLegend (g, header, { { moduleColours::body, "Body" }, { moduleColours::pitch, "Pitch" },
+                                    { moduleColours::click, "Click" }, { moduleColours::ampEnv, "Env" } });
+    g.setColour (suite::colours::muted);
+    g.setFont (suite::fonts::mono (11.0f));
+    g.drawText ("first " + lengthText(), header, juce::Justification::centredRight);
 
-    auto header = bounds.reduced (12.0f, 8.0f).withHeight (14.0f);
-    g.setColour (colours::muted);
-    g.setFont (font (sizes::valueFont));
-    const juce::String length = lengthSeconds < 1.0 ? juce::String (juce::roundToInt (lengthSeconds * 1000.0)) + " ms"
-                                                    : juce::String (lengthSeconds, 1) + " s";
-    g.drawText ("Waveform, first " + length, header, juce::Justification::centredLeft);
-
-    // Legend: dashed accent line + label
-    const juce::String legend ("pitch sweep");
-    const float legendTextWidth = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), legend) + 2.0f;
-    const auto legendText = header.removeFromRight (legendTextWidth);
-    g.drawText (legend, legendText, juce::Justification::centredRight);
-    const float ly = legendText.getCentreY();
-    const float lx = legendText.getX() - 28.0f;
-    const float dashes[] = { 4.0f, 3.0f };
-    g.setColour (colours::accent);
-    g.drawDashedLine ({ lx, ly, lx + 20.0f, ly }, dashes, 2, 1.5f);
-
-    const auto plot = bounds.reduced (12.0f, 0.0f).withTrimmedTop (28.0f).withTrimmedBottom (10.0f);
+    const auto plot = plotArea();
     const float centreY = plot.getCentreY();
     const float halfHeight = plot.getHeight() * 0.5f;
+    const float lengthMs = static_cast<float> (lengthSeconds * 1000.0);
+    const auto xForMs = [&] (float ms) { return plot.getX() + plot.getWidth() * ms / lengthMs; };
 
-    g.setColour (colours::divider);
+    // Amp envelope as a filled area round the centre line; the tail part in the envelope colour.
+    juce::Path tailOutline;
+    {
+        const float takeoverMs = tailTakeoverMs (shownParams);
+        const int columns = juce::roundToInt (plot.getWidth());
+        juce::Path bodyArea, tailArea;
+        std::vector<juce::Point<float>> upper;
+        upper.reserve (static_cast<size_t> (columns + 1));
+        for (int column = 0; column <= columns; ++column)
+        {
+            const float ms = lengthMs * static_cast<float> (column) / static_cast<float> (columns);
+            const float gain = std::pow (10.0f, ampEnvelopeDb (shownParams, ms) / 20.0f);
+            upper.push_back ({ plot.getX() + static_cast<float> (column), centreY - gain * halfHeight });
+        }
+
+        const auto addArea = [&] (juce::Path& area, size_t first, size_t last)
+        {
+            if (last <= first)
+                return;
+            area.startNewSubPath (upper[first]);
+            for (size_t i = first + 1; i <= last; ++i)
+                area.lineTo (upper[i]);
+            for (size_t i = last + 1; i-- > first;)
+                area.lineTo (upper[i].x, 2.0f * centreY - upper[i].y);
+            area.closeSubPath();
+        };
+
+        const auto last = upper.size() - 1;
+        size_t split = last;
+        if (takeoverMs >= 0.0f && takeoverMs < lengthMs)
+            split = static_cast<size_t> (juce::jlimit (0, columns, juce::roundToInt (xForMs (takeoverMs) - plot.getX())));
+        addArea (bodyArea, 0, split);
+        addArea (tailArea, split, last);
+
+        g.setColour (moduleColours::body.withAlpha (0.08f));
+        g.fillPath (bodyArea);
+        g.setColour (moduleColours::ampEnv.withAlpha (0.16f));
+        g.fillPath (tailArea);
+
+        // The tail's outline goes on top of the waveform (drawn below), so it shows even under a loud kick.
+        if (split < last)
+        {
+            tailOutline.startNewSubPath (upper[split]);
+            for (size_t i = split + 1; i <= last; ++i)
+                tailOutline.lineTo (upper[i]);
+            tailOutline.startNewSubPath (upper[split].x, 2.0f * centreY - upper[split].y);
+            for (size_t i = split + 1; i <= last; ++i)
+                tailOutline.lineTo (upper[i].x, 2.0f * centreY - upper[i].y);
+        }
+    }
+
+    g.setColour (suite::colours::border);
     g.drawHorizontalLine (juce::roundToInt (centreY), plot.getX(), plot.getRight());
+
+    // Click window
+    if (shownParams.clickLevel > 0.0f)
+    {
+        const float right = xForMs (shownParams.clickLengthMs);
+        g.setColour (moduleColours::click.withAlpha (0.5f));
+        g.fillRect (juce::Rectangle<float>::leftTopRightBottom (plot.getX(), plot.getY(), juce::jmax (plot.getX() + 1.0f, right), plot.getBottom()));
+    }
 
     // Waveform: min/max per pixel column.
     if (! waveform.empty())
@@ -141,7 +240,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
             wave.lineTo (x, yLow);
         }
 
-        g.setColour (colours::text.withAlpha (0.85f));
+        g.setColour (moduleColours::body);
         g.strokePath (wave, juce::PathStrokeType (1.0f));
     }
 
@@ -152,7 +251,7 @@ void WaveformDisplay::paint (juce::Graphics& g)
         const float tau = std::max (shownParams.sweepTimeMs, 0.1f);
         for (int step = 0; step <= steps; ++step)
         {
-            const float tMs = static_cast<float> (lengthSeconds * 1000.0) * static_cast<float> (step) / steps;
+            const float tMs = lengthMs * static_cast<float> (step) / steps;
             const float octaves = shownParams.sweepSemitones / 12.0f * std::exp (-tMs / tau);
             const float x = plot.getX() + plot.getWidth() * static_cast<float> (step) / steps;
             const float y = plot.getBottom() - plot.getHeight() * (octaves / maxSweepOctaves);
@@ -162,19 +261,25 @@ void WaveformDisplay::paint (juce::Graphics& g)
                 pitch.lineTo (x, y);
         }
 
-        juce::Path dashed;
-        juce::PathStrokeType stroke (1.5f);
-        stroke.createDashedStroke (dashed, pitch, dashes, 2);
-        g.setColour (colours::accent);
-        g.fillPath (dashed);
+        g.setColour (moduleColours::pitch);
+        g.strokePath (pitch, juce::PathStrokeType (1.5f));
     }
+
+    g.setColour (moduleColours::ampEnv);
+    g.strokePath (tailOutline, juce::PathStrokeType (1.25f));
+
+    // Labels go on top of everything.
+    drawPlotLabel (g, pitchText(), moduleColours::pitch, { plot.getX() + 50.0f, plot.getY() + 2.0f });
+    if (shownParams.clickLevel > 0.0f)
+        drawPlotLabel (g, clickText(), moduleColours::click,
+                       { juce::jmax (plot.getX(), xForMs (shownParams.clickLengthMs)) + 4.0f, plot.getBottom() - 16.0f });
 
     if (playheadStart >= 0.0)
     {
         const double elapsed = juce::Time::getMillisecondCounterHiRes() - playheadStart;
         const float progress = static_cast<float> (elapsed / (lengthSeconds * 1000.0));
         const float x = plot.getX() + plot.getWidth() * juce::jlimit (0.0f, 1.0f, progress);
-        g.setColour (colours::accent.withAlpha (0.6f * (1.0f - progress)));
+        g.setColour (suite::colours::text.withAlpha (0.6f * (1.0f - progress)));
         g.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());
     }
 }

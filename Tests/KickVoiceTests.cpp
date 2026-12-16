@@ -464,3 +464,72 @@ TEST_CASE ("hitLengthMs matches when the voice actually goes silent")
     }
     CHECK_THAT (1000.0 * samples / sampleRate, Catch::Matchers::WithinAbs (kicker::hitLengthMs (p), 1.0));
 }
+
+TEST_CASE ("ampEnvelopeDb follows Hold, Decay and the tail as the voice does")
+{
+    using Catch::Matchers::WithinAbs;
+    kicker::KickParams p;
+    p.holdMs = 20.0f;
+    p.decayMs = 300.0f;
+    p.tailLevel = 0.0f;
+
+    CHECK_THAT (kicker::ampEnvelopeDb (p, 0.0f), WithinAbs (0.0, 1.0e-6));
+    CHECK_THAT (kicker::ampEnvelopeDb (p, 20.0f), WithinAbs (0.0, 1.0e-6));         // end of Hold
+    CHECK_THAT (kicker::ampEnvelopeDb (p, 170.0f), WithinAbs (-30.0, 1.0e-3));      // half of Decay
+    CHECK_THAT (kicker::ampEnvelopeDb (p, kicker::envelopeLengthMs (p)), WithinAbs (-60.0, 1.0e-3));
+    CHECK (kicker::tailTakeoverMs (p) < 0.0f);
+
+    // Tail at 10 % (-20 dB) takes over 100 ms into the decay and falls at Tail Decay.
+    p.tailLevel = 0.1f;
+    p.tailDecayMs = 1200.0f;
+    CHECK_THAT (kicker::tailTakeoverMs (p), WithinAbs (120.0, 1.0e-3));
+    CHECK_THAT (kicker::ampEnvelopeDb (p, 120.0f), WithinAbs (-20.0, 1.0e-3));
+    CHECK_THAT (kicker::ampEnvelopeDb (p, 120.0f + 600.0f), WithinAbs (-50.0, 1.0e-3));
+    CHECK_THAT (kicker::ampEnvelopeDb (p, kicker::envelopeLengthMs (p)), WithinAbs (-60.0, 1.0e-2));
+
+    // Before the takeover the tail changes nothing.
+    auto off = p;
+    off.tailLevel = 0.0f;
+    for (float t = 0.0f; t <= 120.0f; t += 5.0f)
+        CHECK_THAT (kicker::ampEnvelopeDb (p, t), WithinAbs (kicker::ampEnvelopeDb (off, t), 1.0e-4));
+
+    // A tail Decay shorter than Decay falls at Decay instead.
+    p.tailDecayMs = 50.0f;
+    CHECK_THAT (kicker::ampEnvelopeDb (p, 120.0f + 150.0f), WithinAbs (-50.0, 1.0e-3));
+}
+
+TEST_CASE ("ampEnvelopeDb matches the rendered body's level")
+{
+    // With no click or sweep and a linear shaper (Hard, no drive, below clipping), the output is the
+    // body times the envelope, so the body's peak level divided by the envelope stays constant.
+    kicker::KickParams p;
+    p.clickLevel = 0.0f;
+    p.sweepSemitones = 0.0f;
+    p.drive = 0.0f;
+    p.driveMode = kicker::DriveMode::hard;
+    p.toneHz = 20000.0f;
+    p.holdMs = 30.0f;
+    p.decayMs = 200.0f;
+    p.tailLevel = 0.05f;
+    p.tailDecayMs = 800.0f;
+
+    const double sampleRate = 48000.0;
+    const auto signal = kicker::renderKick (p, sampleRate, static_cast<int> (sampleRate));
+    const auto normalisedPeakDb = [&] (float startMs, float lengthMs)
+    {
+        float peak = 0.0f;
+        for (auto i = static_cast<size_t> (startMs * 48.0f); i < static_cast<size_t> ((startMs + lengthMs) * 48.0f); ++i)
+        {
+            const float envelope = std::pow (10.0f, kicker::ampEnvelopeDb (p, static_cast<float> (i) / 48.0f) / 20.0f);
+            peak = std::max (peak, std::abs (signal[i]) / envelope);
+        }
+        return 20.0f * std::log10 (peak);
+    };
+
+    const float reference = normalisedPeakDb (1.0f, 25.0f); // inside Hold
+    for (float startMs : { 100.0f, 200.0f, 400.0f, 700.0f })
+    {
+        CAPTURE (startMs);
+        CHECK_THAT (normalisedPeakDb (startMs, 25.0f), Catch::Matchers::WithinAbs (reference, 0.5));
+    }
+}

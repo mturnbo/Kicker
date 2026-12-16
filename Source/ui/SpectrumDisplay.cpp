@@ -3,14 +3,14 @@
 #include <algorithm>
 #include <cmath>
 
-#include "ui/KickerLookAndFeel.h"
+#include "ui/KickerTheme.h"
 
 namespace kicker::ui
 {
 namespace
 {
 constexpr float labelRowHeight = 14.0f;
-constexpr double gridHz[] = { 50.0, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10000.0 };
+constexpr double gridHz[] = { 50.0, 200.0, 1000.0, 5000.0 };
 
 juce::String hzLabel (double hz)
 {
@@ -40,7 +40,7 @@ void SpectrumDisplay::resized()
 
 juce::Rectangle<float> SpectrumDisplay::plotArea() const
 {
-    return getLocalBounds().toFloat().reduced (12.0f, 0.0f).withTrimmedTop (28.0f).withTrimmedBottom (6.0f + labelRowHeight);
+    return getLocalBounds().toFloat().reduced (14.0f, 0.0f).withTrimmedTop (36.0f).withTrimmedBottom (6.0f + labelRowHeight);
 }
 
 float SpectrumDisplay::xForHz (double hz) const
@@ -125,47 +125,43 @@ void SpectrumDisplay::paint (juce::Graphics& g)
 {
     const auto bounds = getLocalBounds().toFloat();
     const auto plot = plotArea();
+    const auto colour = moduleColours::output;
 
-    auto header = bounds.reduced (12.0f, 8.0f).withHeight (14.0f);
-    g.setFont (font (sizes::valueFont));
-    g.setColour (colours::muted);
-    g.drawText ("Spectrum", header, juce::Justification::centredLeft);
-    g.setColour (colours::accent);
+    const auto header = bounds.reduced (14.0f, 0.0f).withY (12.0f).withHeight (14.0f);
+    g.setFont (suite::fonts::ui (12.0f));
+    g.setColour (suite::colours::muted);
+    g.drawText ("Output spectrum", header, juce::Justification::centredLeft);
+    g.setFont (suite::fonts::mono (11.0f, true));
+    g.setColour (colour);
     g.drawText (readout, header, juce::Justification::centredRight);
 
-    // Grid and frequency labels, skipping labels that would collide with the previous one.
+    // Frequency labels, skipping any that would collide with the previous one.
     const juce::Rectangle<float> labelRow (plot.getX(), plot.getBottom() + 4.0f, plot.getWidth(), labelRowHeight);
-    g.setFont (font (sizes::valueFont - 1.5f));
+    g.setFont (suite::fonts::mono (9.0f));
+    g.setColour (suite::colours::muted);
     float lastLabelRight = labelRow.getX() - 1.0f;
     for (const double hz : gridHz)
     {
-        const float x = xForHz (hz);
-        g.setColour (colours::divider);
-        g.drawVerticalLine (juce::roundToInt (x), plot.getY(), plot.getBottom());
-
         const auto label = hzLabel (hz);
-        const float labelWidth = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), label) + 2.0f;
-        const float left = x - labelWidth * 0.5f;
+        const float labelWidth = suite::textWidth (g.getCurrentFont(), label) + 2.0f;
+        const float left = xForHz (hz) - labelWidth * 0.5f;
         if (left > lastLabelRight + 4.0f && left + labelWidth <= labelRow.getRight())
         {
-            g.setColour (colours::muted.withAlpha (0.7f));
             g.drawText (label, juce::Rectangle<float> (left, labelRow.getY(), labelWidth, labelRow.getHeight()),
                         juce::Justification::centred);
             lastLabelRight = left + labelWidth;
         }
     }
 
-    g.setColour (colours::divider);
-    g.drawHorizontalLine (juce::roundToInt (plot.getBottom()), plot.getX(), plot.getRight());
-
-    g.setColour (colours::accent.withAlpha (0.18f));
+    g.setGradientFill (juce::ColourGradient (colour.withAlpha (0.45f), plot.getX(), plot.getY(),
+                                             colour.withAlpha (0.0f), plot.getX(), plot.getBottom(), false));
     g.fillPath (fill);
-    g.setColour (colours::accent);
+    g.setColour (colour);
     g.strokePath (curve, juce::PathStrokeType (1.25f));
 
     if (fundamental > 0.0)
     {
-        g.setColour (colours::text);
+        g.setColour (suite::colours::text);
         g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (marker));
     }
 }

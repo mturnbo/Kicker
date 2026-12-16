@@ -1,12 +1,17 @@
-#include "ui/Knob.h"
-
-#include "ui/KickerLookAndFeel.h"
-
-namespace kicker::ui
+namespace suite
 {
-Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id, const juce::String& displayName)
+namespace
+{
+constexpr int textGap = 8;       // between the knob and its name
+constexpr int lineHeight = 16;
+constexpr int valueEditPad = 3;  // the outline drawn round a value while it is typed into
+}
+
+KnobRow::KnobRow (juce::AudioProcessorValueTreeState& state, const juce::String& id, const juce::String& displayName,
+                  juce::Colour accentColour)
     : parameterId (id),
       parameter (*state.getParameter (id)),
+      accent (accentColour),
       attachment (state, id, slider)
 {
     slider.setSliderStyle (juce::Slider::RotaryHorizontalVerticalDrag);
@@ -18,21 +23,26 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id, c
     slider.setPopupMenuEnabled (false);
     slider.setWantsKeyboardFocus (false);
     slider.setTitle (displayName);
+    slider.setColour (juce::Slider::rotarySliderFillColourId, accent);
     slider.onValueChange = [this] { updateValueText(); };
     addAndMakeVisible (slider);
 
     nameLabel.setText (displayName, juce::dontSendNotification);
-    nameLabel.setFont (font (sizes::labelFont, true));
-    nameLabel.setJustificationType (juce::Justification::centred);
+    nameLabel.setFont (fonts::ui (12.0f, fonts::Weight::medium));
+    nameLabel.setColour (juce::Label::textColourId, colours::text);
+    nameLabel.setJustificationType (juce::Justification::bottomLeft);
+    nameLabel.setBorderSize ({});
     nameLabel.setInterceptsMouseClicks (false, false);
     addAndMakeVisible (nameLabel);
 
-    valueLabel.setFont (font (sizes::valueFont));
-    valueLabel.setColour (juce::Label::textColourId, colours::muted);
-    valueLabel.setJustificationType (juce::Justification::centred);
+    valueLabel.setFont (fonts::mono (11.0f));
+    valueLabel.setColour (juce::Label::textColourId, accent);
+    valueLabel.setColour (juce::Label::textWhenEditingColourId, colours::text);
+    valueLabel.setColour (juce::TextEditor::highlightColourId, accent.withAlpha (0.35f));
+    valueLabel.setJustificationType (juce::Justification::centredLeft);
     valueLabel.setEditable (false, true, false);
     valueLabel.setBorderSize ({});
-    // The rounded box is drawn by Knob::paint, so the label and its editor stay transparent.
+    // The outline while typing is drawn by paint(), so the label and its editor stay transparent.
     valueLabel.setColour (juce::Label::backgroundWhenEditingColourId, juce::Colours::transparentBlack);
     valueLabel.setColour (juce::Label::outlineWhenEditingColourId, juce::Colours::transparentBlack);
     valueLabel.setColour (juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
@@ -59,28 +69,30 @@ Knob::Knob (juce::AudioProcessorValueTreeState& state, const juce::String& id, c
     updateValueText();
 }
 
-void Knob::resized()
+void KnobRow::resized()
 {
     auto area = getLocalBounds();
-    slider.setBounds (area.removeFromTop (sizes::knobDiameter).withSizeKeepingCentre (sizes::knobDiameter, sizes::knobDiameter));
-    area.removeFromTop (4);
-    nameLabel.setBounds (area.removeFromTop (16));
-    area.removeFromTop (2);
-    valueLabel.setBounds (area.removeFromTop (sizes::valueFieldHeight)
-                              .withSizeKeepingCentre (std::min (sizes::valueFieldWidth, getWidth()),
-                                                      sizes::valueFieldHeight));
+    slider.setBounds (area.removeFromLeft (sizes::knobDiameter).withSizeKeepingCentre (sizes::knobDiameter, sizes::knobDiameter));
+    area.removeFromLeft (textGap);
+    auto text = area.withSizeKeepingCentre (area.getWidth(), lineHeight * 2 + 2);
+    nameLabel.setBounds (text.removeFromTop (lineHeight));
+    text.removeFromTop (2);
+    valueLabel.setBounds (text);
 }
 
-void Knob::paint (juce::Graphics& g)
+void KnobRow::paint (juce::Graphics& g)
 {
-    const auto field = valueLabel.getBounds().toFloat().reduced (0.5f);
+    if (! valueLabel.isBeingEdited())
+        return;
+
+    const auto field = valueLabel.getBounds().toFloat().expanded (valueEditPad, 1.0f).reduced (0.5f);
     g.setColour (colours::background);
-    g.fillRoundedRectangle (field, sizes::valueFieldCorner);
-    g.setColour (valueLabel.isBeingEdited() ? colours::accent : colours::panelBorder);
-    g.drawRoundedRectangle (field, sizes::valueFieldCorner, 1.0f);
+    g.fillRoundedRectangle (field, 4.0f);
+    g.setColour (accent);
+    g.drawRoundedRectangle (field, 4.0f, 1.0f);
 }
 
-void Knob::updateValueText()
+void KnobRow::updateValueText()
 {
     // Read the slider rather than the parameter: this runs before the attachment has updated it.
     const auto normalised = parameter.convertTo0to1 (static_cast<float> (slider.getValue()));
