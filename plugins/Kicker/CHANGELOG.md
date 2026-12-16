@@ -10,6 +10,7 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 - Hold stage in the amp envelope: the kick stays at full level for 0–200 ms before Decay starts. The Hold knob sits next to Decay in the new Amp Envelope panel. The pitch sweep is unaffected, and Hold defaults to 0, so existing sessions, presets and the factory presets sound exactly as before (MTU-79).
 
 ### Changed
+- Kicker now lives in `plugins/Kicker` of the Neon Spectrum monorepo and builds with the suite's shared CMake setup. The plug-in itself, its identity (`aumu Kckr Mtrn`) and its preset folder are unchanged. Release tags are now `kicker/vX.Y.Z`.
 - New Signal flow UI: the controls sit in six cards in signal order (Pitch > Body > Amp Env + Click > Drive > Output), each in its own colour, with the drive mode as Soft/Hard/Fold buttons. The waveform shows the amp envelope, click window and pitch sweep in the same colours, the header has a new preset bar with a FACTORY/USER badge, and a Play bar has a MIDI-in light. The window is now 910 × 646. The sound is unchanged (MTU-81).
 
 ## [0.10.0] - 2026-12-15
