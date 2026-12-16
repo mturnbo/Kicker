@@ -211,7 +211,7 @@ TEST_CASE ("Unreadable or unexpected files are skipped; missing and unknown valu
     CHECK_THAT (f.value (ids::drive), WithinAbs (30.0, 1.0e-3));   // not in the file: default
 }
 
-TEST_CASE ("A preset file saved before Hold existed loads with Hold at 0")
+TEST_CASE ("A preset file saved before Hold and Tail existed loads with them off")
 {
     Fixture f;
     f.writeFile ("Old Kick.kickerpreset",
@@ -223,22 +223,34 @@ TEST_CASE ("A preset file saved before Hold existed loads with Hold at 0")
     REQUIRE (f.presets.numPresets() == f.presets.numFactoryPresets() + 1);
 
     f.set (ids::hold, 150.0f);
+    f.set (ids::tailLevel, 30.0f);
+    f.set (ids::tailDecay, 2000.0f);
     f.presets.load (f.presets.numFactoryPresets());
     CHECK_THAT (f.value (ids::hold), WithinAbs (0.0, 0.0));
+    CHECK_THAT (f.value (ids::tailLevel), WithinAbs (0.0, 0.0));
+    CHECK_THAT (f.value (ids::tailDecay), WithinAbs (600.0, 1.0e-2));
     CHECK_THAT (f.value (ids::decay), WithinAbs (400.0, 1.0e-2));
     CHECK_FALSE (f.presets.isDirty());
 }
 
-TEST_CASE ("Save As stores Hold and loads it back")
+TEST_CASE ("Save As stores Hold and the tail and loads them back")
 {
     Fixture f;
     f.set (ids::hold, 60.0f);
+    f.set (ids::tailLevel, 8.0f);
+    f.set (ids::tailDecay, 1400.0f);
     REQUIRE (f.presets.saveAs ("Held", false));
     CHECK_THAT (storedValue (f.fileFor ("Held"), ids::hold), WithinAbs (60.0, 1.0e-2));
+    CHECK_THAT (storedValue (f.fileFor ("Held"), ids::tailLevel), WithinAbs (8.0, 1.0e-2));
+    CHECK_THAT (storedValue (f.fileFor ("Held"), ids::tailDecay), WithinAbs (1400.0, 1.0e-1));
 
     f.set (ids::hold, 0.0f);
+    f.set (ids::tailLevel, 0.0f);
+    f.set (ids::tailDecay, 600.0f);
     f.presets.load (f.presets.currentIndex());
     CHECK_THAT (f.value (ids::hold), WithinAbs (60.0, 1.0e-2));
+    CHECK_THAT (f.value (ids::tailLevel), WithinAbs (8.0, 1.0e-2));
+    CHECK_THAT (f.value (ids::tailDecay), WithinAbs (1400.0, 1.0e-1));
 }
 
 TEST_CASE ("Modified flag follows parameter changes, loads and saves")

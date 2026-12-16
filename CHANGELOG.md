@@ -5,7 +5,8 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Added
-- Hold stage in the amp envelope: the kick stays at full level for 0–200 ms before Decay starts. The Hold knob sits next to Decay. The pitch sweep is unaffected, and Hold defaults to 0, so existing sessions, presets and the factory presets sound exactly as before (MTU-79).
+- Two-stage decay with a sub tail (Tail, Tail Decay). When the decay falls to the Tail level, the kick carries on at the slower Tail Decay rate with no step in level. Tail defaults to off, so existing sessions, presets and the factory presets sound exactly as before. The waveform stretches to show the whole tail, up to 3.5 s (MTU-80).
+- Hold stage in the amp envelope: the kick stays at full level for 0–200 ms before Decay starts. The Hold knob sits next to Decay in the new Amp Envelope panel. The pitch sweep is unaffected, and Hold defaults to 0, so existing sessions, presets and the factory presets sound exactly as before (MTU-79).
 
 ## [0.10.0] - 2026-12-15
 

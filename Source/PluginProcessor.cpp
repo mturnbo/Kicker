@@ -8,6 +8,20 @@ KickerAudioProcessor::KickerAudioProcessor()
 {
 }
 
+double KickerAudioProcessor::getTailLengthSeconds() const
+{
+    // The longest settings each parameter allows: full Hold, longest Decay and click, and a full-level
+    // tail at the longest Tail Decay. About 5.2 s, plus a little for the retrigger fade and tone filter.
+    const auto maximum = [this] (const char* id) { return state.getParameter (id)->convertFrom0to1 (1.0f); };
+    kicker::KickParams longest;
+    longest.holdMs = maximum (kicker::paramIds::hold);
+    longest.decayMs = maximum (kicker::paramIds::decay);
+    longest.tailLevel = maximum (kicker::paramIds::tailLevel) / 100.0f;
+    longest.tailDecayMs = maximum (kicker::paramIds::tailDecay);
+    longest.clickLengthMs = maximum (kicker::paramIds::clickLength);
+    return kicker::hitLengthMs (longest) / 1000.0 + 0.05;
+}
+
 void KickerAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     voice.setParams (parameters.read());

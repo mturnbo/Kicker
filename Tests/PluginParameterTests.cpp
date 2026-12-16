@@ -45,7 +45,7 @@ TEST_CASE ("Parameter defaults match KickParams")
     KickerAudioProcessor processor;
     const kicker::KickParams defaults;
 
-    REQUIRE (processor.getParameters().size() == 14);
+    REQUIRE (processor.getParameters().size() == 16);
 
     CHECK_THAT (getParameter (processor, kicker::paramIds::tune), WithinRel (defaults.tuneHz, 1.0e-4f));
     CHECK_THAT (getParameter (processor, kicker::paramIds::shape), WithinAbs (defaults.shape * 100.0f, 1.0e-4));
@@ -61,6 +61,8 @@ TEST_CASE ("Parameter defaults match KickParams")
     CHECK_THAT (getParameter (processor, kicker::paramIds::level), WithinAbs (defaults.levelDb, 1.0e-4));
     CHECK_THAT (getParameter (processor, kicker::paramIds::velSens), WithinRel (defaults.velocitySensitivity * 100.0f, 1.0e-4f));
     CHECK_THAT (getParameter (processor, kicker::paramIds::hold), WithinAbs (defaults.holdMs, 0.0));
+    CHECK_THAT (getParameter (processor, kicker::paramIds::tailLevel), WithinAbs (defaults.tailLevel * 100.0f, 0.0));
+    CHECK_THAT (getParameter (processor, kicker::paramIds::tailDecay), WithinRel (defaults.tailDecayMs, 1.0e-4f));
 
     // Host default (normalised) must round-trip to the same plain value.
     for (auto* parameter : processor.getParameters())
@@ -116,6 +118,8 @@ TEST_CASE ("State round-trips through save and load")
     setParameter (original, kicker::paramIds::level, -6.0f);
     setParameter (original, kicker::paramIds::velSens, 0.0f);
     setParameter (original, kicker::paramIds::hold, 75.0f);
+    setParameter (original, kicker::paramIds::tailLevel, 12.0f);
+    setParameter (original, kicker::paramIds::tailDecay, 1800.0f);
 
     juce::MemoryBlock saved;
     original.getStateInformation (saved);
@@ -132,13 +136,14 @@ TEST_CASE ("State round-trips through save and load")
     }
 }
 
-TEST_CASE ("Parameter IDs are stable, with Hold added last")
+TEST_CASE ("Parameter IDs are stable, with Hold, Tail and Tail Decay added last")
 {
     juce::ScopedJuceInitialiser_GUI juce;
     KickerAudioProcessor processor;
 
     const juce::StringArray expected { "tune", "shape", "decay", "sweep", "sweepTime", "clickLevel", "clickTone",
-                                       "clickLength", "drive", "driveMode", "tone", "level", "velSens", "hold" };
+                                       "clickLength", "drive", "driveMode", "tone", "level", "velSens", "hold",
+                                       "tailLevel", "tailDecay" };
     juce::StringArray ids;
     for (auto* parameter : processor.getParameters())
         ids.add (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
@@ -148,6 +153,102 @@ TEST_CASE ("Parameter IDs are stable, with Hold added last")
     auto* hold = dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (kicker::paramIds::hold));
     auto* tune = dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (kicker::paramIds::tune));
     CHECK (hold->getVersionHint() > tune->getVersionHint());
+    for (const auto* id : { kicker::paramIds::tailLevel, kicker::paramIds::tailDecay })
+        CHECK (dynamic_cast<juce::RangedAudioParameter*> (processor.state.getParameter (id))->getVersionHint() == hold->getVersionHint());
+}
+
+TEST_CASE ("Tail covers 0-100 % with an easy low end, and reads 0 % only when off")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* tail = processor.state.getParameter (kicker::paramIds::tailLevel);
+
+    CHECK_THAT (tail->convertFrom0to1 (0.0f), WithinAbs (0.0, 0.0));
+    CHECK_THAT (tail->convertFrom0to1 (1.0f), WithinAbs (100.0, 1.0e-3));
+    CHECK_THAT (tail->convertFrom0to1 (tail->getDefaultValue()), WithinAbs (0.0, 0.0)); // off
+    CHECK_THAT (tail->convertFrom0to1 (0.5f), WithinAbs (15.0, 1.0e-2));                // half the knob is 0-15 %
+    CHECK (tail->getText (tail->convertTo0to1 (10.0f), 32) == "10 %");
+    CHECK (tail->getText (tail->convertTo0to1 (25.0f), 32) == "25 %");
+    // "0 %" means off: anything below 0.01 % (-80 dB) is off, in the readout and in the sound.
+    CHECK (tail->getText (0.0f, 32) == "0 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.005f), 32) == "0 %");
+    CHECK (tail->getText (1.0e-7f, 32) == "0 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.01f), 32) == "0.01 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.05f), 32) == "0.05 %");
+    CHECK (tail->getText (tail->convertTo0to1 (0.4f), 32) == "0.4 %");
+    CHECK (tail->getText (tail->convertTo0to1 (2.5f), 32) == "2.5 %");
+    for (const char* off : { "0", "0 %", "0.0 %", "0.005" })
+    {
+        CAPTURE (off);
+        CHECK_FALSE (kicker::tailIsOn ({ .tailLevel = tail->convertFrom0to1 (tail->getValueForText (off)) / 100.0f }));
+    }
+    CHECK_THAT (tail->convertFrom0to1 (tail->getValueForText ("0.4")), WithinAbs (0.4, 1.0e-3));
+}
+
+TEST_CASE ("Every Tail readout is plain, says off only when off, and reads back the same")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* tail = processor.state.getParameter (kicker::paramIds::tailLevel);
+    const auto isOn = [] (float plainPercent) { return kicker::tailIsOn ({ .tailLevel = plainPercent / 100.0f }); };
+
+    // The whole knob, with extra points packed into the bottom sliver where the skew is steepest.
+    std::vector<float> positions;
+    for (int i = 0; i <= 2000; ++i)
+        positions.push_back (static_cast<float> (i) / 2000.0f);
+    for (float n = 1.0e-9f; n < 0.01f; n *= 1.3f)
+        positions.push_back (n);
+
+    int onCount = 0, offCount = 0;
+    for (const float normalised : positions)
+    {
+        const float plain = tail->convertFrom0to1 (normalised);
+        const auto text = tail->getText (normalised, 32);
+        const float readBack = tail->convertFrom0to1 (tail->getValueForText (text));
+        CAPTURE (normalised, plain, text, readBack);
+
+        CHECK_FALSE (text.containsIgnoreCase ("e-"));
+        CHECK_FALSE (text.containsIgnoreCase ("e+"));
+        CHECK ((text == "0 %") == ! isOn (plain));
+        CHECK (isOn (readBack) == isOn (plain));
+        if (isOn (plain))
+        {
+            ++onCount;
+            const float lastDigit = plain < 0.1f ? 1.0e-4f : (plain < 9.95f ? 0.1f : 1.0f);
+            CHECK_THAT (readBack, WithinAbs (plain, 0.5f * lastDigit + 1.0e-5f));
+        }
+        else
+        {
+            ++offCount;
+        }
+    }
+    CHECK (onCount > 1000);
+    CHECK (offCount > 10);
+}
+
+TEST_CASE ("A Tail setting that reads 0 % sounds exactly like Tail off")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor off;
+    const auto reference = testing::renderNote (off, 48000.0, 2.0);
+
+    KickerAudioProcessor sliver;
+    auto* tail = sliver.state.getParameter (kicker::paramIds::tailLevel);
+    tail->setValueNotifyingHost (tail->convertTo0to1 (0.0099f)); // just under the 0.01 % threshold
+    REQUIRE (tail->getCurrentValueAsText() == "0 %");
+    REQUIRE (sliver.currentParams().tailLevel > 0.0f);
+    CHECK (testing::renderNote (sliver, 48000.0, 2.0) == reference);
+}
+
+TEST_CASE ("Tail Decay covers 50 ms to 3 s, centred on 600 ms")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    auto* tailDecay = processor.state.getParameter (kicker::paramIds::tailDecay);
+    CHECK_THAT (tailDecay->convertFrom0to1 (0.0f), WithinAbs (50.0, 1.0e-3));
+    CHECK_THAT (tailDecay->convertFrom0to1 (1.0f), WithinAbs (3000.0, 1.0e-2));
+    CHECK_THAT (tailDecay->convertFrom0to1 (tailDecay->getDefaultValue()), WithinRel (600.0, 1.0e-4));
+    CHECK_THAT (tailDecay->convertFrom0to1 (0.5f), WithinRel (600.0, 1.0e-4));
 }
 
 TEST_CASE ("Hold covers 0 to 200 ms, defaults to 0 and is easy to set short")
@@ -164,7 +265,7 @@ TEST_CASE ("Hold covers 0 to 200 ms, defaults to 0 and is easy to set short")
     CHECK_THAT (hold->convertFrom0to1 (hold->getValueForText ("120")), WithinAbs (120.0, 1.0e-2));
 }
 
-TEST_CASE ("State saved before Hold existed loads with Hold at 0")
+TEST_CASE ("State saved before Hold and Tail existed loads with them off")
 {
     juce::ScopedJuceInitialiser_GUI juce;
 
@@ -173,21 +274,28 @@ TEST_CASE ("State saved before Hold existed loads with Hold at 0")
     juce::MemoryBlock saved;
     older.getStateInformation (saved);
 
-    // Remove Hold from the saved XML, as a session saved by 0.10.0 or earlier would be.
+    // Remove the newer parameters from the saved XML, as a session saved by 0.10.0 or earlier would be.
     auto xml = juce::AudioProcessor::getXmlFromBinary (saved.getData(), static_cast<int> (saved.getSize()));
     REQUIRE (xml != nullptr);
-    auto* holdElement = xml->getChildByAttribute ("id", kicker::paramIds::hold);
-    REQUIRE (holdElement != nullptr);
-    xml->removeChildElement (holdElement, true);
-    REQUIRE (xml->getChildByAttribute ("id", kicker::paramIds::hold) == nullptr);
+    for (const auto* id : { kicker::paramIds::hold, kicker::paramIds::tailLevel, kicker::paramIds::tailDecay })
+    {
+        auto* element = xml->getChildByAttribute ("id", id);
+        REQUIRE (element != nullptr);
+        xml->removeChildElement (element, true);
+        REQUIRE (xml->getChildByAttribute ("id", id) == nullptr);
+    }
     juce::MemoryBlock oldState;
     juce::AudioProcessor::copyXmlToBinary (*xml, oldState);
 
     KickerAudioProcessor restored;
     setParameter (restored, kicker::paramIds::hold, 120.0f);
+    setParameter (restored, kicker::paramIds::tailLevel, 40.0f);
+    setParameter (restored, kicker::paramIds::tailDecay, 2500.0f);
     restored.setStateInformation (oldState.getData(), static_cast<int> (oldState.getSize()));
 
     CHECK_THAT (getParameter (restored, kicker::paramIds::hold), WithinAbs (0.0, 0.0));
+    CHECK_THAT (getParameter (restored, kicker::paramIds::tailLevel), WithinAbs (0.0, 0.0));
+    CHECK_THAT (getParameter (restored, kicker::paramIds::tailDecay), WithinRel (600.0, 1.0e-4));
     CHECK_THAT (getParameter (restored, kicker::paramIds::decay), WithinAbs (650.0, 1.0e-2));
 }
 
@@ -234,4 +342,32 @@ TEST_CASE ("Host parameters reach the sound")
         const double ratioDb = 20.0 * std::log10 (peak (renderNote (quiet, sampleRate, 0.3)) / peak (renderNote (normal, sampleRate, 0.3)));
         CHECK_THAT (ratioDb, WithinAbs (-12.0, 0.2));
     }
+}
+
+TEST_CASE ("Reported tail length covers the longest possible hit")
+{
+    juce::ScopedJuceInitialiser_GUI juce;
+    KickerAudioProcessor processor;
+    for (const auto* id : { kicker::paramIds::hold, kicker::paramIds::decay, kicker::paramIds::tailLevel,
+                            kicker::paramIds::tailDecay, kicker::paramIds::clickLength })
+        processor.state.getParameter (id)->setValueNotifyingHost (1.0f);
+
+    // Play one maximum-length hit through the processor and find when it last makes a sound.
+    constexpr double sampleRate = 48000.0;
+    const auto out = testing::renderNote (processor, sampleRate, 8.0);
+    size_t lastAudible = 0;
+    for (size_t i = 0; i < out.size(); ++i)
+        if (out[i] != 0.0f)
+            lastAudible = i;
+    const double ringsFor = static_cast<double> (lastAudible + 1) / sampleRate;
+
+    const double reported = processor.getTailLengthSeconds();
+    CAPTURE (ringsFor, reported);
+    CHECK (ringsFor > 5.0);
+    CHECK (reported >= ringsFor);
+    CHECK (reported < ringsFor + 0.2);
+
+    // Constant, so hosts that ask once get the right answer whatever the settings are later.
+    processor.state.getParameter (kicker::paramIds::tailLevel)->setValueNotifyingHost (0.0f);
+    CHECK_THAT (processor.getTailLengthSeconds(), WithinAbs (reported, 0.0));
 }

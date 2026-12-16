@@ -9,7 +9,7 @@ namespace colours = kicker::ui::colours;
 // Layout, in plug-in pixels. Both knob rows end at the display's right edge (x 744).
 constexpr int headerHeight = 52;
 // The display panel holds the waveform on the left and the spectrum on the right; the divider lines up
-// with the gap before the Click panel and the Play pad.
+// with the gap before the Output panel.
 const juce::Rectangle<int> displayBounds { 16, 68, 728, 144 };
 constexpr int displayDividerX = 475;
 const juce::Rectangle<int> presetBoxBounds { 256, 12, 200, 28 };
@@ -17,6 +17,8 @@ constexpr int rowHeight = 124;
 constexpr int row1 = 228;
 constexpr int row2 = 368;
 constexpr int knobTop = 28;
+// The Play pad is a full-width bar under the knobs, with the hints below it.
+const juce::Rectangle<int> playPadBounds { 16, row2 + rowHeight + 12, 728, 44 };
 }
 
 KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
@@ -58,16 +60,19 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     spectrum.setSignal (waveform.getWaveform(), kicker::ui::WaveformDisplay::renderSampleRate, p.currentParams());
     addAndMakeVisible (spectrum);
 
-    // Knob columns are 77-78 px wide on both rows, with 16 px between sections.
-    sections.push_back ({ "Body", { 16, row1, 308, rowHeight },
-                          { addKnob (ids::tune, "Tune"), addKnob (ids::shape, "Shape"), addKnob (ids::hold, "Hold"), addKnob (ids::decay, "Decay") } });
-    sections.push_back ({ "Pitch sweep", { 340, row1, 154, rowHeight },
+    // Two rows of eight 87 px knob columns, with 16 px between sections.
+    sections.push_back ({ "Body", { 16, row1, 174, rowHeight },
+                          { addKnob (ids::tune, "Tune"), addKnob (ids::shape, "Shape") } });
+    sections.push_back ({ "Pitch sweep", { 206, row1, 174, rowHeight },
                           { addKnob (ids::sweep, "Sweep"), addKnob (ids::sweepTime, "Time") } });
-    sections.push_back ({ "Click", { 510, row1, 234, rowHeight },
+    sections.push_back ({ "Amp envelope", { 396, row1, 348, rowHeight },
+                          { addKnob (ids::hold, "Hold"), addKnob (ids::decay, "Decay"),
+                            addKnob (ids::tailLevel, "Tail"), addKnob (ids::tailDecay, "Tail Decay") } });
+    sections.push_back ({ "Click", { 16, row2, 261, rowHeight },
                           { addKnob (ids::clickLevel, "Level"), addKnob (ids::clickTone, "Tone"), addKnob (ids::clickLength, "Length") } });
-    sections.push_back ({ "Drive", { 16, row2, 154, rowHeight },
+    sections.push_back ({ "Drive", { 293, row2, 174, rowHeight },
                           { addKnob (ids::drive, "Drive"), addKnob (ids::driveMode, "Mode") } });
-    sections.push_back ({ "Output", { 186, row2, 231, rowHeight },
+    sections.push_back ({ "Output", { 483, row2, 261, rowHeight },
                           { addKnob (ids::tone, "Tone"), addKnob (ids::level, "Level"), addKnob (ids::velSens, "Vel Sens") } });
 
     playPad.onPlay = [this] { kickerProcessor.requestAudition(); };
@@ -121,7 +126,7 @@ void KickerAudioProcessorEditor::paint (juce::Graphics& g)
         kicker::ui::drawPanel (g, section.bounds.toFloat(), section.title);
 
     // Footer hints
-    const juce::Rectangle<int> footer (16, row2 + rowHeight, 728, height - row2 - rowHeight);
+    const juce::Rectangle<int> footer (16, playPadBounds.getBottom(), 728, height - playPadBounds.getBottom());
     g.setColour (colours::muted);
     g.setFont (kicker::ui::font (kicker::ui::sizes::valueFont));
     g.drawText ("Every MIDI note plays the same kick", footer, juce::Justification::centredLeft);
@@ -148,7 +153,7 @@ void KickerAudioProcessorEditor::resized()
                                          rowHeight - knobTop - 12);
     }
 
-    playPad.setBounds (433, row2, 311, rowHeight);
+    playPad.setBounds (playPadBounds);
 }
 
 void KickerAudioProcessorEditor::syncPresetBox()

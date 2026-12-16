@@ -5,8 +5,8 @@ namespace kicker
 namespace
 {
 constexpr int parameterVersion = 1;
-// Parameters added after the first release get a higher version, so AU hosts treat them as new.
-constexpr int holdParameterVersion = 2;
+// Parameters added after 0.10.0 (Hold, Tail, Tail Decay) get a higher version, so AU hosts treat them as new.
+constexpr int addedAfter0100Version = 2;
 
 juce::NormalisableRange<float> skewedRange (float min, float max, float centre, float interval = 0.0f)
 {
@@ -31,6 +31,19 @@ float textToHz (const juce::String& text)
 juce::String msToText (float ms, int) { return juce::String (ms, ms < 10.0f ? 1 : 0) + " ms"; }
 juce::String semitonesToText (float st, int) { return juce::String (st, 1) + " st"; }
 juce::String percentToText (float pct, int) { return juce::String (juce::roundToInt (pct)) + " %"; }
+
+// Tail: "0 %" exactly when the tail is off (below minTailLevel, tested the same way as ParameterReader
+// scales it); an active tail always shows a non-zero plain number that reads back as an active tail.
+juce::String tailPercentToText (float pct, int)
+{
+    if (pct / 100.0f < minTailLevel)
+        return "0 %";
+    if (pct < 0.1f)
+        return juce::String (pct, 4).trimCharactersAtEnd ("0") + " %"; // "0.01" to "0.0999", never scientific
+    if (pct < 9.95f) // anything that would round to "10.0"
+        return juce::String (pct, 1) + " %";
+    return percentToText (pct, 0);
+}
 juce::String dbToText (float db, int) { return juce::String (db, 1) + " dB"; }
 
 float textToFloat (const juce::String& text) { return text.getFloatValue(); }
@@ -83,7 +96,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (makeFloat (paramIds::tone, "Tone", skewedRange (200.0f, 20000.0f, 2000.0f), defaults.toneHz, "Hz", hzToText, textToHz));
     layout.add (makeFloat (paramIds::level, "Level", { -24.0f, 6.0f, 0.1f }, defaults.levelDb, "dB", dbToText));
     layout.add (makeFloat (paramIds::velSens, "Vel Sens", { 0.0f, 100.0f }, defaults.velocitySensitivity * 100.0f, "%", percentToText));
-    layout.add (makeFloat (paramIds::hold, "Hold", skewedRange (0.0f, 200.0f, 40.0f), defaults.holdMs, "ms", msToText, textToFloat, holdParameterVersion));
+    layout.add (makeFloat (paramIds::hold, "Hold", skewedRange (0.0f, 200.0f, 40.0f), defaults.holdMs, "ms", msToText, textToFloat, addedAfter0100Version));
+    layout.add (makeFloat (paramIds::tailLevel, "Tail", skewedRange (0.0f, 100.0f, 15.0f), defaults.tailLevel * 100.0f, "%", tailPercentToText, textToFloat, addedAfter0100Version));
+    layout.add (makeFloat (paramIds::tailDecay, "Tail Decay", skewedRange (50.0f, 3000.0f, 600.0f), defaults.tailDecayMs, "ms", msToText, textToFloat, addedAfter0100Version));
 
     return layout;
 }
@@ -102,7 +117,9 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& state)
       tone (getRaw (state, paramIds::tone)),
       level (getRaw (state, paramIds::level)),
       velSens (getRaw (state, paramIds::velSens)),
-      hold (getRaw (state, paramIds::hold))
+      hold (getRaw (state, paramIds::hold)),
+      tailLevel (getRaw (state, paramIds::tailLevel)),
+      tailDecay (getRaw (state, paramIds::tailDecay))
 {
 }
 
@@ -113,6 +130,8 @@ KickParams ParameterReader::read() const
     p.shape = shape->load() / 100.0f;
     p.holdMs = hold->load();
     p.decayMs = decay->load();
+    p.tailLevel = tailLevel->load() / 100.0f;
+    p.tailDecayMs = tailDecay->load();
     p.sweepSemitones = sweep->load();
     p.sweepTimeMs = sweepTime->load();
     p.clickLevel = clickLevel->load() / 100.0f;

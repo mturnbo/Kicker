@@ -23,6 +23,8 @@ inline constexpr auto tone = "tone";
 inline constexpr auto level = "level";
 inline constexpr auto velSens = "velSens";
 inline constexpr auto hold = "hold";
+inline constexpr auto tailLevel = "tailLevel";
+inline constexpr auto tailDecay = "tailDecay";
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
@@ -49,5 +51,7 @@ private:
     std::atomic<float>* level;
     std::atomic<float>* velSens;
     std::atomic<float>* hold;
+    std::atomic<float>* tailLevel;
+    std::atomic<float>* tailDecay;
 };
 }

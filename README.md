@@ -22,7 +22,7 @@ ctest --test-dir build -C Release
 
 The build copies `Kicker.vst3` to `~/Library/Audio/Plug-Ins/VST3/` and `Kicker.component` (Audio Unit, for Logic and other AU hosts) to `~/Library/Audio/Plug-Ins/Components/`. To check the AU, run `auval -v aumu Kckr Mtrn`. A standalone app is at `build/Kicker_artefacts/Release/Standalone/Kicker.app`.
 
-To render one kick to a WAV file for listening or analysis: `build/KickerRender /tmp/kick.wav [hold=20 decay=300 sweep=36 ...]`. Run it with no arguments for the list of names; an unknown name stops it with exit status 2 and no file.
+To render one kick to a WAV file for listening or analysis: `build/KickerRender /tmp/kick.wav [hold=20 decay=300 tail=0.1 taildecay=1500 ...]`. Run it with no arguments for the list of names; an unknown name stops it with exit status 2 and no file.
 
 To regenerate the UI snapshot at `/tmp/kicker_ui.png` (2x scale), run `build/Tests/KickerTests "[snapshot]"`, then copy it to `docs/ui-snapshot.png`.
 
