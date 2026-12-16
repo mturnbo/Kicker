@@ -204,6 +204,28 @@ float envelopeLengthMs (const KickParams& p)
     return ampTimeToMs (p, 60.0f);
 }
 
+float ampEnvelopeDb (const KickParams& p, float tMs)
+{
+    // Same steps as renderHit, with the tail level worked out here rather than at trigger.
+    const float decayTMs = std::max (0.0f, tMs - p.holdMs);
+    float ampDb = -60.0f * decayTMs / std::max (p.decayMs, 1.0f);
+    if (tailIsOn (p))
+    {
+        const float tailDb = 20.0f * std::log10 (std::min (p.tailLevel, 1.0f));
+        if (ampDb < tailDb)
+            ampDb = tailDb - 60.0f * (decayTMs - tailStartMs (tailDb, p)) / tailDecayTimeMs (p);
+    }
+    return ampDb;
+}
+
+float tailTakeoverMs (const KickParams& p)
+{
+    if (! tailIsOn (p))
+        return -1.0f;
+    const float tailDb = 20.0f * std::log10 (std::min (p.tailLevel, 1.0f));
+    return p.holdMs + tailStartMs (tailDb, p);
+}
+
 float hitLengthMs (const KickParams& p)
 {
     // The voice stops once both the amp and the click envelope are below silenceDb.

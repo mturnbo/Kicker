@@ -29,26 +29,72 @@ TEST_CASE ("Editor builds at its fixed size and tears down cleanly")
 {
     EditorFixture f;
     REQUIRE (f.editor != nullptr);
-    CHECK (f.editor->getWidth() == 760);
-    CHECK (f.editor->getHeight() == 584);
+    CHECK (f.editor->getWidth() == 910);
+    CHECK (f.editor->getHeight() == 646);
     f.editor.reset();
     CHECK (f.processor.getActiveEditor() == nullptr);
 }
 
-TEST_CASE ("Every parameter has exactly one knob attached to it")
+TEST_CASE ("Every parameter has exactly one control attached to it")
 {
     EditorFixture f;
 
-    std::set<juce::String> knobIds;
+    std::multiset<juce::String> controlIds;
     for (const auto& knob : f.editor->getKnobs())
-        knobIds.insert (knob->getParameterId());
+        controlIds.insert (knob->getParameterId());
+    controlIds.insert (f.editor->getDriveModeControl().getParameterId());
 
-    std::set<juce::String> parameterIds;
+    std::multiset<juce::String> parameterIds;
     for (auto* parameter : f.processor.getParameters())
         parameterIds.insert (dynamic_cast<juce::RangedAudioParameter*> (parameter)->getParameterID());
 
-    CHECK (f.editor->getKnobs().size() == 16);
-    CHECK (knobIds == parameterIds);
+    CHECK (f.editor->getKnobs().size() == 15);
+    CHECK (f.editor->getDriveModeControl().getParameterId() == kicker::paramIds::driveMode);
+    CHECK (controlIds == parameterIds);
+}
+
+TEST_CASE ("The Mode segments select Soft, Hard and Fold, and follow the parameter")
+{
+    EditorFixture f;
+    auto& mode = f.editor->getDriveModeControl();
+    auto* parameter = f.processor.state.getParameter (kicker::paramIds::driveMode);
+    REQUIRE (mode.getNumSegments() == 3);
+    CHECK (mode.getSelectedIndex() == 0);
+
+    struct GestureLog : juce::AudioProcessorParameter::Listener
+    {
+        std::vector<juce::String> events;
+        void parameterValueChanged (int, float) override { events.push_back ("value"); }
+        void parameterGestureChanged (int, bool starting) override { events.push_back (starting ? "begin" : "end"); }
+    } log;
+    parameter->addListener (&log);
+    mode.selectSegment (2);
+    parameter->removeListener (&log);
+
+    CHECK (f.processor.currentParams().driveMode == kicker::DriveMode::fold);
+    CHECK (mode.getSelectedIndex() == 2);
+    REQUIRE (log.events.size() >= 3);
+    CHECK (log.events.front() == "begin");
+    CHECK (log.events.back() == "end");
+
+    // Out-of-range segments are ignored.
+    mode.selectSegment (3);
+    mode.selectSegment (-1);
+    CHECK (f.processor.currentParams().driveMode == kicker::DriveMode::fold);
+
+    // Host or preset changes move the highlight.
+    parameter->setValueNotifyingHost (parameter->convertTo0to1 (1.0f));
+    CHECK (mode.getSelectedIndex() == 1);
+    f.editor->handlePresetMenuResult (1); // Init
+    CHECK (mode.getSelectedIndex() == static_cast<int> (f.processor.currentParams().driveMode));
+
+    // Segments sit side by side inside the control.
+    for (int i = 0; i < mode.getNumSegments(); ++i)
+    {
+        CHECK (mode.getLocalBounds().contains (mode.getSegmentBounds (i)));
+        if (i > 0)
+            CHECK (mode.getSegmentBounds (i - 1).getRight() < mode.getSegmentBounds (i).getX());
+    }
 }
 
 TEST_CASE ("Knobs move their parameter and reset to its default")
@@ -108,41 +154,206 @@ TEST_CASE ("Preset buttons and menu change the preset")
     CHECK_THAT (f.processor.state.getRawParameterValue (kicker::paramIds::tune)->load(), WithinAbs (57.0, 1.0e-3));
 }
 
-TEST_CASE ("Envelope knobs run Hold, Decay, Tail, Tail Decay, and every knob fits without overlapping")
+TEST_CASE ("Cards follow the signal: Pitch > Body > Amp Env + Click > Drive > Output")
 {
     EditorFixture f;
-    const auto& knobs = f.editor->getKnobs();
+    const auto& cards = f.editor->getCards();
+    const auto& glyphs = f.editor->getGlyphs();
+    REQUIRE (cards.size() == 6);
+    REQUIRE (glyphs.size() == 5);
 
-    const auto find = [&knobs] (const char* id) -> const kicker::ui::Knob*
-    {
-        for (const auto& knob : knobs)
-            if (knob->getParameterId() == id)
-                return knob.get();
-        return nullptr;
+    const std::vector<juce::String> titles { "Pitch", "Body", "Amp Env", "Click", "Drive", "Output" };
+    const std::vector<std::vector<juce::String>> rows {
+        { kicker::paramIds::sweep, kicker::paramIds::sweepTime },
+        { kicker::paramIds::tune, kicker::paramIds::shape },
+        { kicker::paramIds::hold, kicker::paramIds::decay, kicker::paramIds::tailLevel, kicker::paramIds::tailDecay },
+        { kicker::paramIds::clickLevel, kicker::paramIds::clickTone, kicker::paramIds::clickLength },
+        { kicker::paramIds::drive, kicker::paramIds::driveMode },
+        { kicker::paramIds::tone, kicker::paramIds::level, kicker::paramIds::velSens },
     };
-    const auto* hold = find (kicker::paramIds::hold);
-    const auto* decay = find (kicker::paramIds::decay);
-    REQUIRE (hold != nullptr);
-    REQUIRE (decay != nullptr);
-    const auto* tail = find (kicker::paramIds::tailLevel);
-    const auto* tailDecay = find (kicker::paramIds::tailDecay);
-    REQUIRE (tail != nullptr);
-    REQUIRE (tailDecay != nullptr);
-    CHECK (hold->getY() == decay->getY());
-    CHECK (hold->getRight() == decay->getX());
-    CHECK (decay->getRight() == tail->getX());
-    CHECK (tail->getRight() == tailDecay->getX());
-    CHECK (tailDecay->getY() == decay->getY());
-    CHECK (f.editor->getLocalBounds().contains (f.editor->getPlayPad().getBounds()));
 
-    for (size_t i = 0; i < knobs.size(); ++i)
+    for (size_t i = 0; i < cards.size(); ++i)
     {
-        CAPTURE (knobs[i]->getParameterId());
-        CHECK (f.editor->getLocalBounds().contains (knobs[i]->getBounds()));
-        CHECK (knobs[i]->getValueLabel().getWidth() >= 52);
-        CHECK_FALSE (knobs[i]->getBounds().intersects (f.editor->getPlayPad().getBounds()));
-        for (size_t j = i + 1; j < knobs.size(); ++j)
-            CHECK_FALSE (knobs[i]->getBounds().intersects (knobs[j]->getBounds()));
+        CAPTURE (i);
+        CHECK (cards[i]->getCardTitle() == titles[i]);
+        REQUIRE (cards[i]->getRows().size() == rows[i].size());
+        for (size_t r = 0; r < rows[i].size(); ++r)
+        {
+            auto* row = cards[i]->getRows()[r];
+            juce::String id;
+            if (auto* knob = dynamic_cast<suite::KnobRow*> (row))
+                id = knob->getParameterId();
+            else if (auto* segments = dynamic_cast<suite::SegmentedControl*> (row))
+                id = segments->getParameterId();
+            CHECK (id == rows[i][r]);
+        }
+
+        // Every card is the same size, on one line, with a glyph filling each gap.
+        CHECK (cards[i]->getBounds() == cards[0]->getBounds().withX (cards[i]->getX()));
+        if (i > 0)
+        {
+            const auto& glyph = glyphs[i - 1];
+            CHECK (glyph->getX() == cards[i - 1]->getRight());
+            CHECK (glyph->getRight() == cards[i]->getX());
+            const auto expected = i == 3 ? suite::FlowGlyph::Kind::plus : suite::FlowGlyph::Kind::chevron;
+            CHECK (glyph->getKind() == expected);
+        }
+    }
+
+    // The cards and the Play bar span the display card exactly.
+    CHECK (cards.front()->getX() == f.editor->getDisplayBounds().getX());
+    CHECK (cards.back()->getRight() == f.editor->getDisplayBounds().getRight());
+    CHECK (f.editor->getPlayPad().getX() == f.editor->getDisplayBounds().getX());
+    CHECK (f.editor->getPlayPad().getRight() == f.editor->getDisplayBounds().getRight());
+}
+
+TEST_CASE ("Every control fits inside its card and the window without overlapping anything")
+{
+    EditorFixture f;
+    auto& editor = *f.editor;
+
+    std::vector<juce::Component*> controls;
+    for (const auto& knob : editor.getKnobs())
+        controls.push_back (knob.get());
+    controls.push_back (&editor.getDriveModeControl());
+
+    const auto inEditor = [&editor] (juce::Component* c) { return editor.getLocalArea (c, c->getLocalBounds()); };
+    const std::vector<juce::Rectangle<int>> topLevel { editor.getHeader().getBounds(), editor.getDisplayBounds(),
+                                                       editor.getPlayPad().getBounds() };
+
+    for (const auto& area : topLevel)
+        CHECK (editor.getLocalBounds().contains (area));
+    for (size_t a = 0; a < topLevel.size(); ++a)
+        for (size_t b = a + 1; b < topLevel.size(); ++b)
+            CHECK_FALSE (topLevel[a].intersects (topLevel[b]));
+
+    for (const auto& card : editor.getCards())
+        for (const auto& area : topLevel)
+            CHECK_FALSE (card->getBounds().intersects (area));
+
+    for (size_t i = 0; i < controls.size(); ++i)
+    {
+        CAPTURE (controls[i]->getTitle(), i);
+        auto* card = controls[i]->getParentComponent();
+        REQUIRE (card != nullptr);
+        CHECK (card->getLocalBounds().reduced (1).contains (controls[i]->getBounds()));
+        for (size_t j = i + 1; j < controls.size(); ++j)
+            CHECK_FALSE (inEditor (controls[i]).intersects (inEditor (controls[j])));
+    }
+
+    // Name and value fit beside every knob.
+    for (const auto& knob : editor.getKnobs())
+    {
+        CAPTURE (knob->getParameterId());
+        CHECK (knob->getValueLabel().getWidth() >= 56);
+        const auto name = knob->getNameLabel().getText();
+        CHECK (suite::textWidth (knob->getNameLabel().getFont(), name) <= static_cast<float> (knob->getNameLabel().getWidth()));
+        CHECK (knob->getLocalBounds().contains (knob->getValueLabel().getBounds()));
+    }
+}
+
+TEST_CASE ("Clicking the preset name opens the preset menu; the arrows don't")
+{
+    EditorFixture f;
+    auto& pill = f.editor->getPresetSelector();
+    juce::PopupMenu::dismissAllActiveMenus();
+
+    int nameClicks = 0;
+    const auto open = pill.onNameClicked;
+    pill.onNameClicked = [&] { ++nameClicks; open(); };
+
+    auto source = juce::Desktop::getInstance().getMainMouseSource();
+    const auto clickAt = [&] (juce::Point<int> position)
+    {
+        const auto now = juce::Time::getCurrentTime();
+        const juce::MouseEvent event (source, position.toFloat(), {}, juce::MouseInputSource::defaultPressure,
+                                      0.0f, 0.0f, 0.0f, 0.0f, &pill, &pill, now, position.toFloat(), now, 1, false);
+        pill.mouseDown (event);
+    };
+
+    clickAt (pill.getPreviousButton().getBounds().getCentre());
+    clickAt (pill.getNextButton().getBounds().getCentre());
+    CHECK (nameClicks == 0);
+
+    clickAt (pill.getNameArea().getCentre());
+    CHECK (nameClicks == 1);
+    CHECK (juce::PopupMenu::dismissAllActiveMenus());
+}
+
+TEST_CASE ("Preset pill badges factory presets FACTORY and user presets USER")
+{
+    EditorFixture f;
+    auto& pill = f.editor->getPresetSelector();
+    CHECK (pill.getBadgeText() == "FACTORY");
+
+    f.editor->finishSaveAs ("Mine");
+    CHECK (f.processor.presets.currentIsUser());
+    CHECK (pill.getDisplayedText() == "Mine");
+    CHECK (pill.getBadgeText() == "USER");
+
+    f.editor->getNextButton().onClick(); // wraps round to the first factory preset
+    CHECK (pill.getBadgeText() == "FACTORY");
+}
+
+TEST_CASE ("Waveform labels describe the pitch sweep, the click and the shown length")
+{
+    EditorFixture f;
+    auto& display = f.editor->getWaveformDisplay();
+    const auto set = [&f] (const char* id, float value)
+    {
+        auto* parameter = f.processor.state.getParameter (id);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+
+    set (kicker::paramIds::sweep, 36.0f);
+    set (kicker::paramIds::sweepTime, 25.0f);
+    set (kicker::paramIds::clickLength, 8.0f);
+    set (kicker::paramIds::tailLevel, 0.0f);
+    display.refreshNow();
+    CHECK (display.pitchText() == juce::String::fromUTF8 ("pitch 36 st \xe2\x86\x92 0 in 25 ms"));
+    CHECK (display.clickText() == "click 8 ms");
+    CHECK (display.lengthText() == "600 ms");
+
+    set (kicker::paramIds::sweep, 4.5f);
+    set (kicker::paramIds::sweepTime, 7.5f);
+    set (kicker::paramIds::clickLength, 12.4f);
+    set (kicker::paramIds::tailLevel, 20.0f);
+    set (kicker::paramIds::tailDecay, 2000.0f);
+    display.refreshNow();
+    CHECK (display.pitchText() == juce::String::fromUTF8 ("pitch 4.5 st \xe2\x86\x92 0 in 7.5 ms"));
+    CHECK (display.clickText() == "click 12 ms");
+    CHECK (display.lengthText() == juce::String (display.getLengthSeconds(), 1) + " s");
+    CHECK (display.getLengthSeconds() > 1.0);
+
+    set (kicker::paramIds::sweep, 0.0f);
+    display.refreshNow();
+    CHECK (display.pitchText() == "pitch flat");
+}
+
+TEST_CASE ("suite_ui knows nothing about Kicker")
+{
+    // The module must work unchanged in other plug-ins: no Kicker headers, names or parameter IDs.
+    const juce::File module (juce::String (KICKER_SOURCE_DIR) + "/modules/suite_ui");
+    REQUIRE (module.isDirectory());
+
+    const auto files = module.findChildFiles (juce::File::findFiles, true, "*.h;*.cpp;*.txt");
+    REQUIRE (files.size() > 10);
+
+    juce::StringArray forbidden { "kicker", "paramIds", "PluginProcessor", "Parameters.h", "KickParams", "BinaryData.h" };
+    for (const auto& id : { kicker::paramIds::tune, kicker::paramIds::sweepTime, kicker::paramIds::clickLevel,
+                            kicker::paramIds::driveMode, kicker::paramIds::tailDecay, kicker::paramIds::velSens })
+        forbidden.add ("\"" + juce::String (id) + "\"");
+
+    for (const auto& file : files)
+    {
+        if (file.getFileName().endsWith ("-OFL.txt"))
+            continue;
+        const auto text = file.loadFileAsString();
+        for (const auto& word : forbidden)
+        {
+            CAPTURE (file.getFullPathName(), word);
+            CHECK_FALSE (text.containsIgnoreCase (word));
+        }
     }
 }
 
@@ -273,16 +484,35 @@ TEST_CASE ("Play pad auditions a full-velocity kick")
 }
 
 // Run explicitly: KickerTests "[snapshot]"
-TEST_CASE ("Write an editor snapshot", "[.snapshot]")
+TEST_CASE ("Write editor snapshots", "[.snapshot]")
 {
     EditorFixture f;
-    const auto image = f.editor->createComponentSnapshot (f.editor->getLocalBounds(), true, 2.0f);
-    const juce::File file ("/tmp/kicker_ui.png");
-    file.deleteFile();
-    juce::FileOutputStream stream (file);
-    REQUIRE (stream.openedOk());
-    juce::PNGImageFormat png;
-    REQUIRE (png.writeImageToStream (image, stream));
+    const auto write = [&f] (const char* path)
+    {
+        f.editor->getWaveformDisplay().refreshNow();
+        const auto image = f.editor->createComponentSnapshot (f.editor->getLocalBounds(), true, 2.0f);
+        const juce::File file (path);
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        REQUIRE (stream.openedOk());
+        juce::PNGImageFormat png;
+        REQUIRE (png.writeImageToStream (image, stream));
+    };
+
+    f.editor->handlePresetMenuResult (4); // Techno Rumble
+    write ("/tmp/kicker_ui.png");
+
+    // Sub Boom with a long sub tail.
+    f.editor->handlePresetMenuResult (7);
+    const auto set = [&f] (const char* id, float value)
+    {
+        auto* parameter = f.processor.state.getParameter (id);
+        parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+    };
+    set (kicker::paramIds::hold, 40.0f);
+    set (kicker::paramIds::tailLevel, 25.0f);
+    set (kicker::paramIds::tailDecay, 900.0f);
+    write ("/tmp/kicker_ui_tail.png");
 }
 
 TEST_CASE ("Value fields fit their longest text")
@@ -299,7 +529,7 @@ TEST_CASE ("Value fields fit their longest text")
             const auto text = parameter->getText (normalised, 32);
             const float textWidth = juce::GlyphArrangement::getStringWidth (label.getFont(), text);
             CAPTURE (knob->getParameterId(), text, textWidth, label.getWidth());
-            CHECK (textWidth <= static_cast<float> (label.getWidth() - 8)); // at least 4 px padding each side
+            CHECK (textWidth <= static_cast<float> (label.getWidth() - 2)); // left-aligned, with room to spare
         }
     }
 }

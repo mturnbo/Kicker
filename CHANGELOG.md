@@ -5,8 +5,12 @@ All notable changes to Kicker are documented here. The format follows [Keep a Ch
 ## [Unreleased]
 
 ### Added
+- Shared `suite_ui` JUCE module (`modules/suite_ui`) with the theme, the embedded Inter and JetBrains Mono fonts, the look and feel and the controls, so future instruments and effects can share the same look (MTU-81).
 - Two-stage decay with a sub tail (Tail, Tail Decay). When the decay falls to the Tail level, the kick carries on at the slower Tail Decay rate with no step in level. Tail defaults to off, so existing sessions, presets and the factory presets sound exactly as before. The waveform stretches to show the whole tail, up to 3.5 s (MTU-80).
 - Hold stage in the amp envelope: the kick stays at full level for 0–200 ms before Decay starts. The Hold knob sits next to Decay in the new Amp Envelope panel. The pitch sweep is unaffected, and Hold defaults to 0, so existing sessions, presets and the factory presets sound exactly as before (MTU-79).
+
+### Changed
+- New Signal flow UI: the controls sit in six cards in signal order (Pitch > Body > Amp Env + Click > Drive > Output), each in its own colour, with the drive mode as Soft/Hard/Fold buttons. The waveform shows the amp envelope, click window and pitch sweep in the same colours, the header has a new preset bar with a FACTORY/USER badge, and a Play bar has a MIDI-in light. The window is now 910 × 646. The sound is unchanged (MTU-81).
 
 ## [0.10.0] - 2026-12-15
 

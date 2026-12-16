@@ -5,10 +5,7 @@
 #include <memory>
 #include <vector>
 
-#include "ui/KickerLookAndFeel.h"
-#include "ui/Knob.h"
-#include "ui/PlayPad.h"
-#include "ui/PresetSelector.h"
+#include "ui/KickerTheme.h"
 #include "ui/SpectrumDisplay.h"
 #include "ui/WaveformDisplay.h"
 
@@ -17,8 +14,8 @@ class KickerAudioProcessor;
 class KickerAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
-    static constexpr int width = 760;
-    static constexpr int height = 584;
+    static constexpr int width = 910;
+    static constexpr int height = 646;
 
     explicit KickerAudioProcessorEditor (KickerAudioProcessor&);
     ~KickerAudioProcessorEditor() override;
@@ -27,10 +24,15 @@ public:
     void resized() override;
 
     // For tests.
-    const std::vector<std::unique_ptr<kicker::ui::Knob>>& getKnobs() const { return knobs; }
-    juce::TextButton& getPreviousButton() { return previousButton; }
-    juce::TextButton& getNextButton() { return nextButton; }
-    kicker::ui::PresetSelector& getPresetSelector() { return presetSelector; }
+    const std::vector<std::unique_ptr<suite::KnobRow>>& getKnobs() const { return knobs; }
+    suite::SegmentedControl& getDriveModeControl() { return driveMode; }
+    const std::vector<std::unique_ptr<suite::ModuleCard>>& getCards() const { return cards; }
+    const std::vector<std::unique_ptr<suite::FlowGlyph>>& getGlyphs() const { return glyphs; }
+    juce::Button& getPreviousButton() { return header.getPresetPill().getPreviousButton(); }
+    juce::Button& getNextButton() { return header.getPresetPill().getNextButton(); }
+    suite::PresetPill& getPresetSelector() { return header.getPresetPill(); }
+    suite::Header& getHeader() { return header; }
+    juce::Rectangle<int> getDisplayBounds() const;
 
     // The preset menu: presets are items 1..n in list order, then these.
     enum PresetMenuItem
@@ -54,33 +56,30 @@ public:
     juce::AlertWindow* getActiveDialog() const { return activeDialog.getComponent(); }
     kicker::ui::WaveformDisplay& getWaveformDisplay() { return waveform; }
     kicker::ui::SpectrumDisplay& getSpectrumDisplay() { return spectrum; }
-    kicker::ui::PlayPad& getPlayPad() { return playPad; }
+    suite::PlayBar& getPlayPad() { return playBar; }
+
+    // Called when the preset name is clicked; opens the preset menu.
+    void showPresetMenu();
 
 private:
-    struct Section
-    {
-        juce::String title;
-        juce::Rectangle<int> bounds;
-        std::vector<kicker::ui::Knob*> knobs;
-    };
-
     void timerCallback() override;
     void syncPresetBox();
     void showDialog (std::unique_ptr<juce::AlertWindow> dialog, std::function<void (int)> onResult);
-    kicker::ui::Knob* addKnob (const char* parameterId, const char* name);
+    suite::ModuleCard& addCard (const char* title, juce::Colour accent);
+    void addKnob (suite::ModuleCard& card, const char* parameterId, const char* name);
 
     KickerAudioProcessor& kickerProcessor;
-    kicker::ui::KickerLookAndFeel lookAndFeel;
+    suite::SuiteLookAndFeel lookAndFeel;
 
-    juce::TextButton previousButton { "<" };
-    juce::TextButton nextButton { ">" };
-    kicker::ui::PresetSelector presetSelector;
+    suite::Header header;
     juce::Component::SafePointer<juce::AlertWindow> activeDialog;
     kicker::ui::WaveformDisplay waveform;
     kicker::ui::SpectrumDisplay spectrum;
-    kicker::ui::PlayPad playPad;
-    std::vector<std::unique_ptr<kicker::ui::Knob>> knobs;
-    std::vector<Section> sections;
+    suite::PlayBar playBar;
+    std::vector<std::unique_ptr<suite::ModuleCard>> cards;
+    std::vector<std::unique_ptr<suite::FlowGlyph>> glyphs;
+    std::vector<std::unique_ptr<suite::KnobRow>> knobs;
+    suite::SegmentedControl driveMode;
     uint32_t lastHitCount = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (KickerAudioProcessorEditor)

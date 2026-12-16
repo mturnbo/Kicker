@@ -34,9 +34,15 @@ public:
     // Called after every render with the new waveform, so the spectrum display can reuse it.
     std::function<void (const std::vector<float>&, double sampleRate, const KickParams&)> onRendered;
 
+    // The labels drawn on the display, for tests.
+    juce::String lengthText() const;
+    juce::String pitchText() const;
+    juce::String clickText() const;
+
     void paint (juce::Graphics&) override;
 
 private:
+    juce::Rectangle<float> plotArea() const;
     void timerCallback() override;
 
     std::function<KickParams()> readParams;

@@ -34,6 +34,9 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(JUCE)
 
+# Shared UI for the plug-in suite (theme, fonts, components); see modules/suite_ui.
+add_subdirectory(modules/suite_ui)
+
 # CI turns this off: runners don't need the plug-in installed into ~/Library.
 option(KICKER_COPY_PLUGIN "Copy the built plug-in into the user's plug-in folder" ON)
 
@@ -66,10 +69,7 @@ target_sources(Kicker
         Source/PluginParameters.cpp
         Source/Presets.cpp
         Source/dsp/KickVoice.cpp
-        Source/ui/KickerLookAndFeel.cpp
-        Source/ui/Knob.cpp
-        Source/ui/PlayPad.cpp
-        Source/ui/PresetSelector.cpp
+        Source/ui/KickerTheme.cpp
         Source/ui/Spectrum.cpp
         Source/ui/SpectrumDisplay.cpp
         Source/ui/WaveformDisplay.cpp
@@ -92,6 +92,7 @@ target_compile_definitions(Kicker
 target_link_libraries(Kicker
     PRIVATE
         KickerBinaryData
+        suite_ui
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC

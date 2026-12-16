@@ -4,52 +4,36 @@
 namespace
 {
 namespace ids = kicker::paramIds;
-namespace colours = kicker::ui::colours;
+namespace module = kicker::ui::moduleColours;
 
-// Layout, in plug-in pixels. Both knob rows end at the display's right edge (x 744).
-constexpr int headerHeight = 52;
-// The display panel holds the waveform on the left and the spectrum on the right; the divider lines up
-// with the gap before the Output panel.
-const juce::Rectangle<int> displayBounds { 16, 68, 728, 144 };
-constexpr int displayDividerX = 475;
-const juce::Rectangle<int> presetBoxBounds { 256, 12, 200, 28 };
-constexpr int rowHeight = 124;
-constexpr int row1 = 228;
-constexpr int row2 = 368;
-constexpr int knobTop = 28;
-// The Play pad is a full-width bar under the knobs, with the hints below it.
-const juce::Rectangle<int> playPadBounds { 16, row2 + rowHeight + 12, 728, 44 };
+// Layout, in plug-in pixels.
+const juce::Rectangle<int> headerBounds { 16, 11, 878, 30 };
+// The display card holds the waveform on the left and the spectrum on the right of a divider.
+const juce::Rectangle<int> displayBounds { 16, 56, 878, 178 };
+constexpr int spectrumWidth = 210;
+constexpr int cardsTop = 250;
+constexpr int cardRows = 4; // the tallest card, Amp Env
+const juce::Rectangle<int> playBarBounds { 16, cardsTop + suite::ModuleCard::heightFor (cardRows) + 16, 878, suite::sizes::playBarHeight };
 }
 
 KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     : AudioProcessorEditor (&p),
       kickerProcessor (p),
-      waveform ([&p] { return p.currentParams(); })
+      header ("KICKER", kicker::ui::wordmarkFont(), "v" JucePlugin_VersionString),
+      waveform ([&p] { return p.currentParams(); }),
+      playBar ("Play", "click to audition, or send any MIDI note (every note plays the same kick)"),
+      driveMode (p.state, ids::driveMode, "Mode", module::drive)
 {
     setLookAndFeel (&lookAndFeel);
 
     // Only the value fields take keyboard focus, and only while typing; everything else leaves keys to the host.
     setWantsKeyboardFocus (false);
-    previousButton.setWantsKeyboardFocus (false);
-    nextButton.setWantsKeyboardFocus (false);
 
-    previousButton.setTooltip ("Previous preset");
-    nextButton.setTooltip ("Next preset");
-    previousButton.onClick = [this] { kickerProcessor.previousPreset(); syncPresetBox(); };
-    nextButton.onClick = [this] { kickerProcessor.nextPreset(); syncPresetBox(); };
-    addAndMakeVisible (previousButton);
-    addAndMakeVisible (nextButton);
-
-    presetSelector.onClick = [this]
-    {
-        buildPresetMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (presetSelector),
-                                         [safeThis = juce::Component::SafePointer (this)] (int result)
-                                         {
-                                             if (safeThis != nullptr)
-                                                 safeThis->handlePresetMenuResult (result);
-                                         });
-    };
-    addAndMakeVisible (presetSelector);
+    auto& pill = header.getPresetPill();
+    pill.onPrevious = [this] { kickerProcessor.previousPreset(); syncPresetBox(); };
+    pill.onNext = [this] { kickerProcessor.nextPreset(); syncPresetBox(); };
+    pill.onNameClicked = [this] { showPresetMenu(); };
+    addAndMakeVisible (header);
     syncPresetBox();
 
     addAndMakeVisible (waveform);
@@ -60,23 +44,47 @@ KickerAudioProcessorEditor::KickerAudioProcessorEditor (KickerAudioProcessor& p)
     spectrum.setSignal (waveform.getWaveform(), kicker::ui::WaveformDisplay::renderSampleRate, p.currentParams());
     addAndMakeVisible (spectrum);
 
-    // Two rows of eight 87 px knob columns, with 16 px between sections.
-    sections.push_back ({ "Body", { 16, row1, 174, rowHeight },
-                          { addKnob (ids::tune, "Tune"), addKnob (ids::shape, "Shape") } });
-    sections.push_back ({ "Pitch sweep", { 206, row1, 174, rowHeight },
-                          { addKnob (ids::sweep, "Sweep"), addKnob (ids::sweepTime, "Time") } });
-    sections.push_back ({ "Amp envelope", { 396, row1, 348, rowHeight },
-                          { addKnob (ids::hold, "Hold"), addKnob (ids::decay, "Decay"),
-                            addKnob (ids::tailLevel, "Tail"), addKnob (ids::tailDecay, "Tail Decay") } });
-    sections.push_back ({ "Click", { 16, row2, 261, rowHeight },
-                          { addKnob (ids::clickLevel, "Level"), addKnob (ids::clickTone, "Tone"), addKnob (ids::clickLength, "Length") } });
-    sections.push_back ({ "Drive", { 293, row2, 174, rowHeight },
-                          { addKnob (ids::drive, "Drive"), addKnob (ids::driveMode, "Mode") } });
-    sections.push_back ({ "Output", { 483, row2, 261, rowHeight },
-                          { addKnob (ids::tone, "Tone"), addKnob (ids::level, "Level"), addKnob (ids::velSens, "Vel Sens") } });
+    // Signal order: the pitch sweep drives the body oscillator, the amp envelope shapes the body only,
+    // then the click is added and the sum goes through the drive and the output stage.
+    auto& pitch = addCard ("Pitch", module::pitch);
+    addKnob (pitch, ids::sweep, "Sweep");
+    addKnob (pitch, ids::sweepTime, "Time");
 
-    playPad.onPlay = [this] { kickerProcessor.requestAudition(); };
-    addAndMakeVisible (playPad);
+    auto& body = addCard ("Body", module::body);
+    addKnob (body, ids::tune, "Tune");
+    addKnob (body, ids::shape, "Shape");
+
+    auto& env = addCard ("Amp Env", module::ampEnv);
+    addKnob (env, ids::hold, "Hold");
+    addKnob (env, ids::decay, "Decay");
+    addKnob (env, ids::tailLevel, "Tail");
+    addKnob (env, ids::tailDecay, "Tail Decay");
+
+    auto& click = addCard ("Click", module::click);
+    addKnob (click, ids::clickLevel, "Level");
+    addKnob (click, ids::clickTone, "Tone");
+    addKnob (click, ids::clickLength, "Length");
+
+    auto& drive = addCard ("Drive", module::drive);
+    addKnob (drive, ids::drive, "Drive");
+    drive.addRow (driveMode, suite::SegmentedControl::height);
+
+    auto& output = addCard ("Output", module::output);
+    addKnob (output, ids::tone, "Tone");
+    addKnob (output, ids::level, "Level");
+    addKnob (output, ids::velSens, "Vel Sens");
+
+    for (size_t i = 1; i < cards.size(); ++i)
+    {
+        const bool summed = cards[i].get() == &click;
+        glyphs.push_back (std::make_unique<suite::FlowGlyph> (summed ? suite::FlowGlyph::Kind::plus : suite::FlowGlyph::Kind::chevron));
+        addAndMakeVisible (*glyphs.back());
+    }
+
+    playBar.setStripeColours ({ module::pitch, module::body, module::ampEnv, module::click, module::drive, module::output });
+    playBar.setDotColour (module::body);
+    playBar.onPlay = [this] { kickerProcessor.requestAudition(); };
+    addAndMakeVisible (playBar);
 
     lastHitCount = kickerProcessor.getHitCount();
     setSize (width, height);
@@ -88,77 +96,77 @@ KickerAudioProcessorEditor::~KickerAudioProcessorEditor()
     setLookAndFeel (nullptr);
 }
 
-kicker::ui::Knob* KickerAudioProcessorEditor::addKnob (const char* parameterId, const char* name)
+suite::ModuleCard& KickerAudioProcessorEditor::addCard (const char* title, juce::Colour accent)
 {
-    knobs.push_back (std::make_unique<kicker::ui::Knob> (kickerProcessor.state, parameterId, name));
-    addAndMakeVisible (*knobs.back());
-    return knobs.back().get();
+    cards.push_back (std::make_unique<suite::ModuleCard> (static_cast<int> (cards.size()) + 1, title, accent));
+    addAndMakeVisible (*cards.back());
+    return *cards.back();
+}
+
+void KickerAudioProcessorEditor::addKnob (suite::ModuleCard& card, const char* parameterId, const char* name)
+{
+    knobs.push_back (std::make_unique<suite::KnobRow> (kickerProcessor.state, parameterId, name, card.getAccent()));
+    card.addRow (*knobs.back(), suite::KnobRow::height);
+}
+
+juce::Rectangle<int> KickerAudioProcessorEditor::getDisplayBounds() const
+{
+    return displayBounds;
 }
 
 void KickerAudioProcessorEditor::paint (juce::Graphics& g)
 {
-    g.fillAll (colours::background);
+    g.fillAll (suite::colours::background);
 
-    // Header
-    g.setColour (colours::text);
-    g.setFont (kicker::ui::wordmarkFont());
-    g.drawText ("KICKER", juce::Rectangle<int> (16, 0, 200, headerHeight), juce::Justification::centredLeft);
-    g.setColour (colours::muted);
-    g.setFont (kicker::ui::font (12.0f));
-    const juce::String version ("v" JucePlugin_VersionString);
-    const int versionWidth = juce::roundToInt (juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), version)) + 2;
-    g.drawText ("Kick Drum Synth", juce::Rectangle<int> (444, 0, 300 - versionWidth - 10, headerHeight), juce::Justification::centredRight);
-    g.setColour (colours::muted.withAlpha (0.6f));
-    g.drawText (version, juce::Rectangle<int> (744 - versionWidth, 0, versionWidth, headerHeight), juce::Justification::centredRight);
-    g.setColour (colours::divider);
-    g.fillRect (0, headerHeight, getWidth(), 1);
+    suite::drawCard (g, displayBounds.toFloat());
+    g.setColour (suite::colours::border);
+    g.fillRect (spectrum.getX() - 1, displayBounds.getY() + 14, 1, displayBounds.getHeight() - 28);
 
-    // Display panel, shared by the waveform and the spectrum.
-    const auto display = displayBounds.toFloat();
-    g.setColour (colours::panel.interpolatedWith (colours::accent, 0.04f));
-    g.fillRoundedRectangle (display, kicker::ui::sizes::panelCorner);
-    g.setColour (colours::panelBorder);
-    g.drawRoundedRectangle (display.reduced (0.5f), kicker::ui::sizes::panelCorner, 1.0f);
-    g.setColour (colours::divider);
-    g.fillRect (displayDividerX, displayBounds.getY() + 10, 1, displayBounds.getHeight() - 20);
-
-    for (const auto& section : sections)
-        kicker::ui::drawPanel (g, section.bounds.toFloat(), section.title);
-
-    // Footer hints
-    const juce::Rectangle<int> footer (16, playPadBounds.getBottom(), 728, height - playPadBounds.getBottom());
-    g.setColour (colours::muted);
-    g.setFont (kicker::ui::font (kicker::ui::sizes::valueFont));
-    g.drawText ("Every MIDI note plays the same kick", footer, juce::Justification::centredLeft);
+    // Hints under the Play bar
+    const auto hints = juce::Rectangle<int> (16, playBarBounds.getBottom(), 878, height - playBarBounds.getBottom());
+    g.setColour (suite::colours::muted);
+    g.setFont (suite::fonts::ui (11.0f));
     g.drawText (juce::String::fromUTF8 ("Double-click a knob to reset  \xc2\xb7  Shift-drag for fine control  \xc2\xb7  "
                                         "Double-click a value to type it"),
-                footer, juce::Justification::centredRight);
+                hints, juce::Justification::centred);
 }
 
 void KickerAudioProcessorEditor::resized()
 {
-    presetSelector.setBounds (presetBoxBounds);
-    previousButton.setBounds (presetBoxBounds.getX() - 36, presetBoxBounds.getY(), 28, presetBoxBounds.getHeight());
-    nextButton.setBounds (presetBoxBounds.getRight() + 8, presetBoxBounds.getY(), 28, presetBoxBounds.getHeight());
-    waveform.setBounds (displayBounds.withRight (displayDividerX));
-    spectrum.setBounds (displayBounds.withLeft (displayDividerX + 1));
+    header.setBounds (headerBounds);
+    spectrum.setBounds (displayBounds.withLeft (displayBounds.getRight() - spectrumWidth));
+    waveform.setBounds (displayBounds.withRight (spectrum.getX() - 1));
 
-    for (const auto& section : sections)
+    const int cardHeight = suite::ModuleCard::heightFor (cardRows);
+    int x = displayBounds.getX();
+    for (size_t i = 0; i < cards.size(); ++i)
     {
-        const int columnWidth = section.bounds.getWidth() / static_cast<int> (section.knobs.size());
-        for (size_t i = 0; i < section.knobs.size(); ++i)
-            section.knobs[i]->setBounds (section.bounds.getX() + static_cast<int> (i) * columnWidth,
-                                         section.bounds.getY() + knobTop,
-                                         columnWidth,
-                                         rowHeight - knobTop - 12);
+        cards[i]->setBounds (x, cardsTop, suite::sizes::cardWidth, cardHeight);
+        x += suite::sizes::cardWidth;
+        if (i < glyphs.size())
+        {
+            glyphs[i]->setBounds (x, cardsTop, suite::sizes::glyphGap, cardHeight);
+            x += suite::sizes::glyphGap;
+        }
     }
 
-    playPad.setBounds (playPadBounds);
+    playBar.setBounds (playBarBounds);
 }
 
 void KickerAudioProcessorEditor::syncPresetBox()
 {
-    presetSelector.setPresetName (kickerProcessor.presets.currentName(), kickerProcessor.presets.isDirty());
+    auto& presets = kickerProcessor.presets;
+    header.getPresetPill().setPreset (presets.currentName(), presets.isDirty(), ! presets.currentIsUser());
+}
+
+void KickerAudioProcessorEditor::showPresetMenu()
+{
+    buildPresetMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (header.getPresetPill()),
+                                     [safeThis = juce::Component::SafePointer (this)] (int result)
+                                     {
+                                         if (safeThis != nullptr)
+                                             safeThis->handlePresetMenuResult (result);
+                                     });
 }
 
 juce::PopupMenu KickerAudioProcessorEditor::buildPresetMenu()
@@ -348,7 +356,7 @@ void KickerAudioProcessorEditor::timerCallback()
     if (hits != lastHitCount)
     {
         lastHitCount = hits;
-        playPad.flash();
+        playBar.flash();
         waveform.flashPlayhead();
     }
 }
