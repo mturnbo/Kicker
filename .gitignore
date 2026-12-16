@@ -16,3 +16,5 @@ DerivedData/
 .idea/
 .vscode/
 .deps/
+.ccache/
+.lto-cache/

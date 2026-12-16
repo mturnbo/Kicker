@@ -1,0 +1,6 @@
+#include "BuildInfo.h"
+
+namespace kicker
+{
+const char* const gitCommit = "@KICKER_GIT_COMMIT@";
+}

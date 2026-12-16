@@ -2,6 +2,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include "BuildInfo.h"
+
 namespace
 {
 juce::String versionFileContents()
@@ -33,6 +35,8 @@ TEST_CASE ("CHANGELOG has an entry for the current version")
 
 TEST_CASE ("Git commit is baked in")
 {
-    const juce::String commit (KICKER_GIT_COMMIT);
-    CHECK (commit.isNotEmpty());
+    const juce::String commit (kicker::gitCommit);
+    CAPTURE (commit);
+    const bool isShortHash = commit.length() >= 7 && commit.containsOnly ("0123456789abcdef");
+    CHECK ((isShortHash || commit == "unknown"));
 }
