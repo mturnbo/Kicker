@@ -196,13 +196,21 @@ void ChopperAudioProcessor::triggerPad (int pad, float velocity, const chopper::
 
     const double rate = current->playbackSampleRate;
     const int length = current->playback.getNumSamples();
-    const auto slice = getSlice (pad);
+    const auto slice = readSliceForPlayback (pad);
     const auto first = static_cast<int> (std::llround (slice.start * rate));
     const auto end = static_cast<int> (std::llround (slice.end * rate));
     engine.noteOn (pad, velocity, juce::jlimit (0, length, first), juce::jlimit (0, length, end), padSettings);
 }
 
 chopper::Slice ChopperAudioProcessor::getSlice (int pad) const
+{
+    // Off the audio thread, wait for any write to finish, so the slice read is always the one last written.
+    const juce::ScopedLock lock (sliceWriteLock);
+    const auto& slot = sliceSlots[static_cast<size_t> (pad)];
+    return { slot.start.load (std::memory_order_relaxed), slot.end.load (std::memory_order_relaxed) };
+}
+
+chopper::Slice ChopperAudioProcessor::readSliceForPlayback (int pad) const noexcept
 {
     // Real-time safe: retries while a write is in progress, but never waits for long. Writes take nanoseconds,
     // so the limit is only there in case the writer is preempted mid-write; then the pad plays nothing this time.
@@ -222,6 +230,7 @@ chopper::Slice ChopperAudioProcessor::getSlice (int pad) const
 
 chopper::Slices ChopperAudioProcessor::getSlices() const
 {
+    const juce::ScopedLock lock (sliceWriteLock);
     chopper::Slices slices;
     for (int pad = 0; pad < chopper::numPads; ++pad)
         slices[static_cast<size_t> (pad)] = getSlice (pad);
@@ -237,6 +246,15 @@ void ChopperAudioProcessor::setSlice (int pad, chopper::Slice slice)
     slot.start.store (slice.start, std::memory_order_relaxed);
     slot.end.store (slice.end, std::memory_order_relaxed);
     slot.version.fetch_add (1, std::memory_order_release);
+}
+
+bool ChopperAudioProcessor::setSliceForSample (int pad, chopper::Slice slice, const chopper::Sample* editedSample)
+{
+    const juce::ScopedLock lock (sampleLock);
+    if (editedSample == nullptr || sample.get() != editedSample)
+        return false;
+    setSlice (pad, slice);
+    return true;
 }
 
 bool ChopperAudioProcessor::assignDefaultSlice (int pad)
@@ -380,10 +398,12 @@ void ChopperAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     if (auto parameters = state.copyState().createXml())
         xml.addChildElement (parameters.release());
 
+    // A copy taken under the writers' lock, so a drag in progress can't make a slice read as empty.
+    const auto savedSlices = getSlices();
     auto* slices = xml.createNewChildElement (slicesTag);
     for (int pad = 0; pad < chopper::numPads; ++pad)
     {
-        const auto slice = getSlice (pad);
+        const auto& slice = savedSlices[static_cast<size_t> (pad)];
         auto* child = slices->createNewChildElement (sliceTag);
         child->setAttribute ("pad", pad + 1);
         // Full precision, so a slice comes back on exactly the same sample.

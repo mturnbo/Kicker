@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include "Onsets.h"
 #include "PluginProcessor.h"
 #include "TestHelpers.h"
 
@@ -314,6 +315,105 @@ TEST_CASE ("Editing slices while the audio thread plays them is safe")
             const auto slice = processor.getSlice (pad);
             REQUIRE ((slice.isEmpty() || slice.end - slice.start <= 1.0)); // never a start from one write and an end from another
         }
+    }
+    done.store (true);
+    editor.join();
+}
+
+TEST_CASE ("A sample shorter than the minimum slice is one slice, all of it")
+{
+    chopper::Slices slices {};
+    slices[0] = chopper::nextDefaultSlice (0, slices, {}, 0.004);
+    checkSlice (slices[0], 0.0, 0.004);
+    CHECK (chopper::nextDefaultSlice (1, slices, {}, 0.004).isEmpty()); // nothing left
+    checkSlice (chopper::firstSlices ({ 0.0 }, 0.004)[0], 0.0, 0.004);
+    // Dragging can't make it longer than the sample or empty.
+    checkSlice (chopper::dragSlice (slices[0], chopper::SliceHandle::end, -1.0, 0.004, {}, 0.0), 0.0, 0.004);
+
+    testing::TemporaryFolder folder;
+    const auto file = testing::writeAudioFile (folder.directory.getChildFile ("tick.wav"), testing::makeSignal (1, 176, 44100.0), 44100.0);
+    ChopperAudioProcessor processor;
+    REQUIRE (processor.loadFile (file).wasOk());
+    const auto slice = processor.getSlice (0);
+    CHECK_FALSE (slice.isEmpty());
+    CHECK_THAT (slice.end, WithinAbs (176.0 / 44100.0, 1.0e-12));
+    CHECK_FALSE (processor.assignDefaultSlice (1));
+}
+
+TEST_CASE ("Moving a slice snaps the edge whose beat is really nearer, never a rounding error")
+{
+    // The start lands 2 ms from a beat; the end has none near. (0.010 + 0.5) - 0.5 isn't exactly 0.010.
+    checkSlice (chopper::dragSlice ({ 0.0, 0.5 }, chopper::SliceHandle::body, 0.010, 2.0, { 0.012 }, 0.005), 0.012, 0.512);
+    // An edge landing exactly on a beat counts as snapped, and beats the other edge's near one.
+    checkSlice (chopper::dragSlice ({ 0.0, 0.5 }, chopper::SliceHandle::body, 0.25, 2.0, { 0.25, 0.751 }, 0.005), 0.25, 0.75);
+    // The end's beat is nearer: the end snaps.
+    checkSlice (chopper::dragSlice ({ 0.0, 0.5 }, chopper::SliceHandle::body, 0.25, 2.0, { 0.247, 0.751 }, 0.005), 0.251, 0.751);
+    CHECK_FALSE (chopper::nearestTarget (0.3, { 0.25, 0.5 }, 0.01).has_value());
+    CHECK (*chopper::nearestTarget (0.25, { 0.25, 0.5 }, 0.0) == 0.25);
+}
+
+TEST_CASE ("Stereo hits of opposite polarity are found as beats")
+{
+    std::vector<double> hits;
+    for (int step = 0; step < 8; ++step)
+        hits.push_back (step * 0.25);
+    const auto left = testing::clickLoop (hits, 2.0, 44100.0);
+    juce::AudioBuffer<float> stereo (2, left.getNumSamples());
+    stereo.copyFrom (0, 0, left, 0, 0, left.getNumSamples());
+    stereo.copyFrom (1, 0, left, 0, 0, left.getNumSamples());
+    stereo.applyGain (1, 0, stereo.getNumSamples(), -1.0f); // the two sides cancel in a mix
+
+    const auto onsets = chopper::detectOnsets (stereo, 44100.0);
+    REQUIRE (onsets.size() == hits.size());
+    for (size_t i = 0; i < hits.size(); ++i)
+        CHECK_THAT (onsets[i], WithinAbs (hits[i], 0.005));
+
+    // And so pad 1 gets a beat-long slice, not the 0.5 s fallback.
+    CHECK_THAT (chopper::firstSlices (onsets, 2.0)[0].end, WithinAbs (0.25, 0.005));
+}
+
+TEST_CASE ("An edit begun on a sample that has since been replaced is dropped")
+{
+    testing::TemporaryFolder folder;
+    ChopperAudioProcessor processor;
+    REQUIRE (processor.loadFile (testing::writeAudioFile (folder.directory.getChildFile ("a.wav"), testing::makeSignal (1, 44100, 44100.0), 44100.0)).wasOk());
+    const auto first = processor.getSample();
+    CHECK (processor.setSliceForSample (0, { 0.1, 0.2 }, first.get()));
+    checkSlice (processor.getSlice (0), 0.1, 0.2);
+
+    REQUIRE (processor.loadFile (testing::writeAudioFile (folder.directory.getChildFile ("b.wav"), testing::makeSignal (1, 88200, 44100.0), 44100.0)).wasOk());
+    const auto loaded = processor.getSlice (0);
+    CHECK_FALSE (processor.setSliceForSample (0, { 0.3, 0.4 }, first.get()));
+    checkSlice (processor.getSlice (0), loaded.start, loaded.end);
+    CHECK_FALSE (processor.setSliceForSample (0, { 0.3, 0.4 }, nullptr));
+}
+
+TEST_CASE ("Saving while slices are being edited never saves an empty slice")
+{
+    ChopperAudioProcessor processor;
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+        processor.setSlice (pad, { 0.1, 0.2 });
+
+    std::atomic<bool> done { false };
+    std::thread editor ([&]
+    {
+        juce::Random random (9);
+        while (! done.load())
+        {
+            const double start = random.nextDouble();
+            processor.setSlice (random.nextInt (chopper::numPads), { start, start + 0.1 });
+        }
+    });
+
+    for (int save = 0; save < 300; ++save)
+    {
+        const auto block = saveState (processor);
+        const auto xml = juce::AudioProcessor::getXmlFromBinary (block.getData(), static_cast<int> (block.getSize()));
+        REQUIRE (xml != nullptr);
+        const auto* slices = xml->getChildByName ("Slices");
+        REQUIRE (slices != nullptr);
+        for (const auto* slice : slices->getChildIterator())
+            REQUIRE (slice->getDoubleAttribute ("end") > slice->getDoubleAttribute ("start"));
     }
     done.store (true);
     editor.join();

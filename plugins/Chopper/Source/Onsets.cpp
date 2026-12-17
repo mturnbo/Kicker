@@ -16,22 +16,14 @@ constexpr double blockSeconds = 0.0005;   // resolution for finding where an att
 constexpr int blocksBefore = 24;          // an attack is measured against the loudest block in the 12 ms before
                                           // it, longer than a low note's half cycle
 
-std::vector<float> mixToMono (const juce::AudioBuffer<float>& audio)
-{
-    const int length = audio.getNumSamples();
-    const int channels = audio.getNumChannels();
-    std::vector<float> mono (static_cast<size_t> (length), 0.0f);
-    for (int channel = 0; channel < channels; ++channel)
-        juce::FloatVectorOperations::addWithMultiply (mono.data(), audio.getReadPointer (channel), 1.0f / static_cast<float> (channels), length);
-    return mono;
-}
-
 // Positive change in log-compressed spectrum from each frame to the next, frames centred every hop samples.
-// Only bins up to maxFluxHz count, so that hits weigh the same at every sample rate.
-std::vector<float> spectralFlux (const std::vector<float>& mono, int order, int hop, double sampleRate)
+// Each channel's magnitudes are added, rather than the channels mixed first, so hits that cancel in a mix
+// (opposite polarity on the two sides) still count. Only bins up to maxFluxHz count, so that hits weigh the same
+// at every sample rate.
+std::vector<float> spectralFlux (const juce::AudioBuffer<float>& audio, int order, int hop, double sampleRate)
 {
     const int size = 1 << order;
-    const int length = static_cast<int> (mono.size());
+    const int length = audio.getNumSamples();
     const int numFrames = length / hop + 1;
     const int bins = juce::jmin (size / 2 + 1, static_cast<int> (maxFluxHz * size / sampleRate) + 1);
 
@@ -41,23 +33,31 @@ std::vector<float> spectralFlux (const std::vector<float>& mono, int order, int 
                                                               juce::dsp::WindowingFunction<float>::hann, false);
 
     std::vector<float> data (static_cast<size_t> (2 * size));
+    std::vector<float> magnitudes (static_cast<size_t> (bins));
     std::vector<float> previous (static_cast<size_t> (bins), 0.0f);
     std::vector<float> flux (static_cast<size_t> (numFrames), 0.0f);
 
     for (int frame = 0; frame < numFrames; ++frame)
     {
         const int start = frame * hop - size / 2;
-        std::fill (data.begin(), data.end(), 0.0f);
-        for (int i = 0; i < size; ++i)
-            if (juce::isPositiveAndBelow (start + i, length))
-                data[static_cast<size_t> (i)] = mono[static_cast<size_t> (start + i)] * window[static_cast<size_t> (i)];
+        std::fill (magnitudes.begin(), magnitudes.end(), 0.0f);
+        for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+        {
+            const float* samples = audio.getReadPointer (channel);
+            std::fill (data.begin(), data.end(), 0.0f);
+            for (int i = 0; i < size; ++i)
+                if (juce::isPositiveAndBelow (start + i, length))
+                    data[static_cast<size_t> (i)] = samples[start + i] * window[static_cast<size_t> (i)];
 
-        fft.performFrequencyOnlyForwardTransform (data.data(), true);
+            fft.performFrequencyOnlyForwardTransform (data.data(), true);
+            for (int bin = 0; bin < bins; ++bin)
+                magnitudes[static_cast<size_t> (bin)] += data[static_cast<size_t> (bin)] / static_cast<float> (audio.getNumChannels());
+        }
 
         float sum = 0.0f;
         for (int bin = 0; bin < bins; ++bin)
         {
-            const float magnitude = std::log1p (compression * data[static_cast<size_t> (bin)]);
+            const float magnitude = std::log1p (compression * magnitudes[static_cast<size_t> (bin)]);
             sum += juce::jmax (0.0f, magnitude - previous[static_cast<size_t> (bin)]);
             previous[static_cast<size_t> (bin)] = magnitude;
         }
@@ -66,19 +66,20 @@ std::vector<float> spectralFlux (const std::vector<float>& mono, int order, int 
     return flux;
 }
 
-// Finds where a hit's attack begins near a detected frame: the short block whose energy rises most over the
-// blocks just before it.
-int refineOnset (const std::vector<float>& mono, int searchStart, int searchEnd, int blockLength)
+// Finds where a hit's attack begins near a detected frame: the short block whose energy (over all channels)
+// rises most over the blocks just before it.
+int refineOnset (const juce::AudioBuffer<float>& audio, int searchStart, int searchEnd, int blockLength)
 {
-    const int length = static_cast<int> (mono.size());
+    const int length = audio.getNumSamples();
     searchStart = juce::jlimit (0, length - 1, searchStart);
     searchEnd = juce::jlimit (searchStart + 1, length, searchEnd);
 
     const auto energy = [&] (int start)
     {
         float sum = 1.0e-10f;
-        for (int i = juce::jmax (0, start); i < juce::jmin (length, start + blockLength); ++i)
-            sum += mono[static_cast<size_t> (i)] * mono[static_cast<size_t> (i)];
+        for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+            for (int i = juce::jmax (0, start); i < juce::jmin (length, start + blockLength); ++i)
+                sum += audio.getSample (channel, i) * audio.getSample (channel, i);
         return sum;
     };
 
@@ -105,16 +106,14 @@ std::vector<double> detectOnsets (const juce::AudioBuffer<float>& audio, double 
     if (audio.getNumSamples() == 0 || audio.getNumChannels() == 0 || sampleRate <= 0.0)
         return {};
 
-    const auto mono = mixToMono (audio);
-    const auto range = juce::FloatVectorOperations::findMinAndMax (mono.data(), static_cast<int> (mono.size()));
-    if (juce::jmax (std::abs (range.getStart()), std::abs (range.getEnd())) < silence)
+    if (audio.getMagnitude (0, audio.getNumSamples()) < silence)
         return {};
 
     // About 23 ms frames (1024 samples at 44.1 kHz), four hops per frame.
     const int order = juce::jlimit (8, 14, juce::roundToInt (std::log2 (sampleRate * 1024.0 / 44100.0)));
     const int size = 1 << order;
     const int hop = size / 4;
-    auto flux = spectralFlux (mono, order, hop, sampleRate);
+    auto flux = spectralFlux (audio, order, hop, sampleRate);
 
     const float largest = *std::max_element (flux.begin(), flux.end());
     if (largest <= 0.0f)
@@ -131,7 +130,7 @@ std::vector<double> detectOnsets (const juce::AudioBuffer<float>& audio, double 
     std::vector<double> onsets;
     int lastOnset = -minGap;
     // Frames running past the end see the audio stop, which isn't a hit.
-    const int lastFrame = juce::jmax (0, (static_cast<int> (mono.size()) - size / 2) / hop);
+    const int lastFrame = juce::jmax (0, (audio.getNumSamples() - size / 2) / hop);
     for (int frame = 0; frame <= juce::jmin (lastFrame, numFrames - 1); ++frame)
     {
         const float value = flux[static_cast<size_t> (frame)];
@@ -156,7 +155,7 @@ std::vector<double> detectOnsets (const juce::AudioBuffer<float>& audio, double 
 
         // The flux peaks when the hit enters the frame, half a frame before its centre, give or take a hop.
         const int centre = frame * hop;
-        const int onset = refineOnset (mono, centre - size / 2 - hop, centre + size, blockLength);
+        const int onset = refineOnset (audio, centre - size / 2 - hop, centre + size, blockLength);
         if (onset - lastOnset < minGap)
             continue;
         onsets.push_back (onset / sampleRate);

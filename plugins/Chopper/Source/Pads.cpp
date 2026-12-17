@@ -140,11 +140,13 @@ Slice nextDefaultSlice (int pad, const Slices& slices, const std::vector<double>
             start = slice.end;
             break;
         }
-    if (start > sampleLengthSeconds - minSliceSeconds)
+    // A sample shorter than the minimum slice can still be one slice, all of it.
+    const double minLength = juce::jmin (minSliceSeconds, sampleLengthSeconds);
+    if (sampleLengthSeconds <= 0.0 || start > sampleLengthSeconds - minLength)
         return {};
 
     double end = start + fallbackSliceSeconds;
-    const auto next = std::find_if (onsets.begin(), onsets.end(), [start] (double onset) { return onset >= start + minSliceSeconds; });
+    const auto next = std::find_if (onsets.begin(), onsets.end(), [start, minLength] (double onset) { return onset >= start + minLength; });
     if (next != onsets.end())
         end = *next;
     return { start, juce::jmin (end, sampleLengthSeconds) };
@@ -158,20 +160,19 @@ Slices firstSlices (const std::vector<double>& onsets, double sampleLengthSecond
     return slices;
 }
 
-double snapToNearest (double time, const std::vector<double>& targets, double radius)
+std::optional<double> nearestTarget (double time, const std::vector<double>& targets, double radius)
 {
     // Targets are in order, so on a tie the earlier one wins.
-    double best = time;
-    double bestDistance = radius;
-    bool found = false;
+    std::optional<double> best;
     for (const auto target : targets)
-        if (const double distance = std::abs (target - time); distance < bestDistance || (! found && distance <= radius))
-        {
+        if (const double distance = std::abs (target - time); distance <= radius && (! best.has_value() || distance < std::abs (*best - time)))
             best = target;
-            bestDistance = distance;
-            found = true;
-        }
     return best;
+}
+
+double snapToNearest (double time, const std::vector<double>& targets, double radius)
+{
+    return nearestTarget (time, targets, radius).value_or (time);
 }
 
 Slice dragSlice (Slice original, SliceHandle handle, double delta, double sampleLength,
@@ -192,18 +193,17 @@ Slice dragSlice (Slice original, SliceHandle handle, double delta, double sample
         }
         case SliceHandle::body:
         {
+            // Whichever edge has a target nearer to it snaps; on a tie, the start.
             const double length = original.end - original.start;
             double start = original.start + delta;
-            const double snappedStart = snapToNearest (start, snapTargets, snapRadius);
-            const double snappedEnd = snapToNearest (start + length, snapTargets, snapRadius) - length;
-            const double startMove = std::abs (snappedStart - start);
-            const double endMove = std::abs (snappedEnd - start);
-            const bool startSnapped = ! juce::exactlyEqual (snappedStart, start);
-            const bool endSnapped = ! juce::exactlyEqual (snappedEnd, start);
-            if (startSnapped && (! endSnapped || startMove <= endMove))
-                start = snappedStart;
-            else if (endSnapped)
-                start = snappedEnd;
+            const auto startTarget = nearestTarget (start, snapTargets, snapRadius);
+            const auto endTarget = nearestTarget (start + length, snapTargets, snapRadius);
+            const bool useStart = startTarget.has_value()
+                               && (! endTarget.has_value() || std::abs (*startTarget - start) <= std::abs (*endTarget - (start + length)));
+            if (useStart)
+                start = *startTarget;
+            else if (endTarget.has_value())
+                start = *endTarget - length;
             start = juce::jlimit (0.0, juce::jmax (0.0, sampleLength - length), start);
             return { start, start + length };
         }

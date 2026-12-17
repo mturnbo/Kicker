@@ -506,6 +506,10 @@ void SampleDisplay::setSample (std::shared_ptr<const Sample> newSample)
 {
     if (newSample == sample)
         return;
+    // A drag belongs to the sample it began on: drop it, so nothing of the old sample's slices is written back.
+    dragging.reset();
+    draggingOverview = false;
+    stopTimer();
     sample = std::move (newSample);
     rewindButton.setEnabled (sample != nullptr);
     playButton.setEnabled (sample != nullptr);

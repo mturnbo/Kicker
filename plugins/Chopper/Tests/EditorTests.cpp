@@ -602,6 +602,34 @@ TEST_CASE ("Dragging a handle past the edge of a zoomed-in view scrolls the view
     CHECK (juce::exactlyEqual (display.getViewStart(), start));
 }
 
+TEST_CASE ("A new sample arriving mid-drag cancels the drag")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeFile ("two.wav", 2.0)).wasOk());
+    f.processor.setSnapToBeats (false);
+    f.processor.setSlice (0, { 0.5, 1.0 });
+    f.editor->syncWithProcessor();
+    auto& display = f.editor->getSampleDisplay();
+    display.setView (0.8, 0.25);
+    const float y = display.getWaveformArea().toFloat().getCentreY();
+    const juce::Point<float> from { display.xForTime (1.0), y };
+    const juce::Point<float> to { display.getWaveformArea().toFloat().getRight() - 2.0f, y };
+    display.mouseDown (mouseAt (display, from, from));
+    display.mouseDrag (mouseAt (display, to, from));
+
+    // A load finishes while the mouse is still down.
+    REQUIRE (f.processor.loadFile (f.writeFile ("three.wav", 3.0)).wasOk());
+    const auto loaded = f.processor.getSlice (0);
+    f.editor->syncWithProcessor();
+    display.autoScrollStep();
+    display.mouseDrag (mouseAt (display, from, from));
+    display.mouseUp (mouseAt (display, from, from));
+    CHECK (juce::exactlyEqual (f.processor.getSlice (0).start, loaded.start));
+    CHECK (juce::exactlyEqual (f.processor.getSlice (0).end, loaded.end));
+    CHECK (juce::exactlyEqual (display.getSlices()[0].end, loaded.end));
+    CHECK_FALSE (display.isZoomedIn());
+}
+
 // Run explicitly: ChopperTests "[snapshot]"
 TEST_CASE ("Write editor snapshots", "[.snapshot]")
 {

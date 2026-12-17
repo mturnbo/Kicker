@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <array>
+#include <optional>
 #include <vector>
 
 namespace chopper
@@ -53,6 +54,8 @@ enum class SliceHandle
 Slice dragSlice (Slice original, SliceHandle, double deltaSeconds, double sampleLengthSeconds,
                  const std::vector<double>& snapTargets, double snapRadiusSeconds);
 
+// The nearest target within radius of a time, if any; on a tie, the earlier.
+std::optional<double> nearestTarget (double time, const std::vector<double>& targets, double radius);
 // The nearest target within radius of a time, or the time itself.
 double snapToNearest (double time, const std::vector<double>& targets, double radius);
 

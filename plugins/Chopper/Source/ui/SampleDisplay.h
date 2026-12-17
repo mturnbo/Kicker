@@ -131,6 +131,7 @@ public:
     static constexpr float snapPixels = 8.0f;
     static constexpr float handlePixels = 6.0f;
     const Slices& getSlices() const { return slices; }
+    const std::shared_ptr<const Sample>& getSample() const { return sample; }
     int getSelectedPad() const { return selectedPad; }
     double getPlayhead() const { return playhead; }
 

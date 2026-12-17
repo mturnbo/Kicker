@@ -55,7 +55,10 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
         syncWithProcessor();
     };
 
-    display.onSliceDragged = [this] (int pad, chopper::Slice slice) { chopperProcessor.setSlice (pad, slice); };
+    display.onSliceDragged = [this] (int pad, chopper::Slice slice)
+    {
+        chopperProcessor.setSliceForSample (pad, slice, display.getSample().get());
+    };
     display.onSliceDragEnded = [this] { chopperProcessor.notifyStateChanged(); };
     display.getSnapButton().onClick = [this] { chopperProcessor.setSnapToBeats (display.getSnapButton().getToggleState()); };
     padGrid.onPadUp = [this] (int pad) { chopperProcessor.stopAudition (pad); };
