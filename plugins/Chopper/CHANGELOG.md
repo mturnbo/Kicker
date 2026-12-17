@@ -20,6 +20,7 @@ All notable changes to Chopper are documented here. The format follows [Keep a C
 - Snap to beats chip in the header, on by default and saved with the Set: dragged edges snap to beats within 8 px. Hold Command to place them freely (MTU-85).
 - The header shows the selected pad, its note and slice, for example "PAD 6 · F1  1.25 s → 1.50 s  0.25 s", in the pad's colour (MTU-85).
 - Right-click a pad and choose Clear slice to empty it (MTU-85).
+- Zoom and scroll the waveform to fine-tune slices. Pinch, Command-scroll or the − / + / Fit buttons over the waveform zoom, from the whole sample down to 64 samples across, where the waveform is drawn sample by sample. A sideways swipe, Shift-scroll or the overview strip under the timeline (shown while zoomed in) scroll. Double-click the selected slice to frame it, or elsewhere to show the whole sample. Dragging a handle past the edge of the view scrolls it along. The timeline goes down to 0.1 ms ticks, and the header shows slice times to the millisecond while zoomed in. Snapping stays within 8 px on screen, so it reaches less far as you zoom in. The view isn't saved; a new sample shows whole (MTU-85).
 
 ### Changed
 - A newly loaded sample gives pad 1 a slice up to the first beat and leaves the other pads empty, instead of even 0.5 s chops on every pad. Sets saved with chops keep them (MTU-85).

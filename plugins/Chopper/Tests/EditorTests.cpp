@@ -389,6 +389,219 @@ TEST_CASE ("The selected slice's handles drag its edges and body, snapping to be
     CHECK (std::abs (moved.length() - 0.5) < 1.0e-9);
 }
 
+namespace
+{
+juce::MouseWheelDetails wheel (float deltaX, float deltaY)
+{
+    juce::MouseWheelDetails details {};
+    details.deltaX = deltaX;
+    details.deltaY = deltaY;
+    return details;
+}
+}
+
+TEST_CASE ("The waveform maps time to x through the view, and zooms around a point")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeFile ("two.wav", 2.0)).wasOk());
+    f.editor->syncWithProcessor();
+    auto& display = f.editor->getSampleDisplay();
+    const auto area = display.getWaveformArea().toFloat();
+
+    // Whole sample by default.
+    CHECK_FALSE (display.isZoomedIn());
+    CHECK (juce::exactlyEqual (display.getViewLength(), 2.0));
+    CHECK (std::abs (display.xForTime (0.0) - area.getX()) < 1.0e-3f);
+    CHECK (std::abs (display.xForTime (2.0) - area.getRight()) < 1.0e-3f);
+    CHECK (display.getOverviewArea().isEmpty());
+    CHECK_FALSE (display.getFitButton().isEnabled());
+
+    // 0.5 s from 1.0 s: x and time map both ways.
+    display.setView (1.0, 0.5);
+    CHECK (display.isZoomedIn());
+    CHECK (std::abs (display.xForTime (1.0) - area.getX()) < 1.0e-3f);
+    CHECK (std::abs (display.xForTime (1.25) - area.getCentreX()) < 1.0e-3f);
+    CHECK (std::abs (display.timeForX (area.getRight()) - 1.5) < 1.0e-9);
+    for (const double t : { 1.1, 1.37, 1.49 })
+        CHECK (std::abs (display.timeForX (display.xForTime (t)) - t) < 1.0e-6);
+    CHECK_FALSE (display.getOverviewArea().isEmpty());
+    CHECK (display.getFitButton().isEnabled());
+    // One peak per column still, from the cache.
+    CHECK (display.getPeaks().size() == static_cast<size_t> (area.getWidth()));
+
+    // Zooming keeps the time under the pointer where it was.
+    const float x = area.getX() + 200.0f;
+    const double before = display.timeForX (x);
+    display.zoomAround (before, 0.25);
+    CHECK (std::abs (display.getViewLength() - 0.125) < 1.0e-9);
+    CHECK (std::abs (display.timeForX (x) - before) < 1.0e-9);
+    display.zoomAround (before, 3.0);
+    CHECK (std::abs (display.timeForX (x) - before) < 1.0e-9);
+
+    // Limits: no further in than 64 samples, no further out than the whole sample, never past either end.
+    display.zoomAround (1.0, 1.0e-6);
+    CHECK (std::abs (display.getViewLength() - 64.0 / 44100.0) < 1.0e-12);
+    CHECK_FALSE (display.getZoomInButton().isEnabled());
+    CHECK (display.isShowingSamples()); // 64 samples over the width: drawn as a line
+    CHECK (display.getPeaks().empty());
+    display.zoomAround (1.0, 1.0e6);
+    CHECK (juce::exactlyEqual (display.getViewLength(), 2.0));
+    CHECK (juce::exactlyEqual (display.getViewStart(), 0.0));
+    display.setView (1.8, 0.5);
+    CHECK (juce::exactlyEqual (display.getViewStart(), 1.5));
+    display.scrollBy (-5.0);
+    CHECK (juce::exactlyEqual (display.getViewStart(), 0.0));
+    display.scrollBy (0.25);
+    CHECK (juce::exactlyEqual (display.getViewStart(), 0.25));
+
+    // The buttons.
+    display.getZoomInButton().onClick();
+    CHECK (std::abs (display.getViewLength() - 0.25) < 1.0e-9);
+    CHECK (std::abs (display.getViewStart() - 0.375) < 1.0e-9); // around the centre
+    display.getZoomOutButton().onClick();
+    CHECK (std::abs (display.getViewLength() - 0.5) < 1.0e-9);
+    display.getFitButton().onClick();
+    CHECK_FALSE (display.isZoomedIn());
+
+    // A new sample shows whole.
+    display.setView (0.5, 0.1);
+    REQUIRE (f.processor.loadFile (f.writeFile ("three.wav", 3.0)).wasOk());
+    f.editor->syncWithProcessor();
+    CHECK (juce::exactlyEqual (display.getViewLength(), 3.0));
+}
+
+TEST_CASE ("Pinch and Command-scroll zoom at the pointer; a sideways swipe and Shift-scroll scroll")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeFile ("two.wav", 2.0)).wasOk());
+    f.editor->syncWithProcessor();
+    auto& display = f.editor->getSampleDisplay();
+    const auto area = display.getWaveformArea().toFloat();
+    const juce::Point<float> point { area.getX() + 300.0f, area.getCentreY() };
+    const double under = display.timeForX (point.x);
+
+    display.mouseMagnify (mouseAt (display, point, point), 2.0f);
+    CHECK (std::abs (display.getViewLength() - 1.0) < 1.0e-9);
+    CHECK (std::abs (display.timeForX (point.x) - under) < 1.0e-9);
+
+    const auto command = juce::ModifierKeys (juce::ModifierKeys::commandModifier);
+    display.mouseWheelMove (mouseAt (display, point, point, command), wheel (0.0f, 0.25f));
+    CHECK (std::abs (display.getViewLength() - 0.5) < 1.0e-9);
+    CHECK (std::abs (display.timeForX (point.x) - under) < 1.0e-9);
+
+    const double start = display.getViewStart();
+    display.mouseWheelMove (mouseAt (display, point, point, {}), wheel (-0.2f, 0.0f));
+    CHECK (std::abs (display.getViewStart() - (start + 0.2 * 0.5 * 0.5)) < 1.0e-9);
+    display.mouseWheelMove (mouseAt (display, point, point, juce::ModifierKeys (juce::ModifierKeys::shiftModifier)), wheel (0.0f, 0.2f));
+    CHECK (std::abs (display.getViewStart() - start) < 1.0e-9);
+    // A plain vertical scroll does nothing to the view.
+    display.mouseWheelMove (mouseAt (display, point, point, {}), wheel (0.0f, 0.5f));
+    CHECK (std::abs (display.getViewStart() - start) < 1.0e-9);
+}
+
+TEST_CASE ("Double-clicking the selected slice frames it; the overview strip scrolls the view")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeFile ("two.wav", 2.0)).wasOk());
+    f.processor.setSlice (0, { 0.5, 0.7 });
+    f.editor->syncWithProcessor();
+    auto& display = f.editor->getSampleDisplay();
+    const float y = static_cast<float> (display.getWaveformArea().getCentreY());
+
+    const juce::Point<float> inSlice { display.xForTime (0.6), y };
+    display.mouseDoubleClick (mouseAt (display, inSlice, inSlice));
+    CHECK (std::abs (display.getViewStart() - 0.48) < 1.0e-9);
+    CHECK (std::abs (display.getViewLength() - 0.24) < 1.0e-9);
+    CHECK (std::abs (display.xForTime (0.5) - display.getWaveformArea().getX() - display.getWaveformArea().getWidth() / 12.0f) < 0.01f);
+    CHECK (display.getReadout()[1] == juce::String::fromUTF8 ("0.500 s \xe2\x86\x92 0.700 s")); // ms while zoomed
+
+    // A tiny slice is framed at the closest zoom, centred.
+    f.processor.setSlice (1, { 1.0, 1.0001 });
+    f.editor->getPadGrid().onPadSelected (1);
+    display.zoomToSelectedSlice();
+    CHECK (std::abs (display.getViewLength() - 64.0 / 44100.0) < 1.0e-12);
+    CHECK (std::abs (display.getViewStart() + display.getViewLength() / 2.0 - 1.00005) < 1.0e-9);
+
+    // Selecting a pad whose slice is out of view scrolls to it, keeping the zoom.
+    display.setView (0.0, 0.2);
+    f.editor->getPadGrid().onPadSelected (0);
+    CHECK (std::abs (display.getViewStart() - 0.5) < 1.0e-9);
+    CHECK (std::abs (display.getViewLength() - 0.2) < 1.0e-9);
+
+    // Dragging the overview's window scrolls by the same share of the sample.
+    const auto overview = display.getOverviewArea().toFloat();
+    REQUIRE_FALSE (overview.isEmpty());
+    const float windowX = overview.getX() + overview.getWidth() * 0.3f; // 0.6 s, inside the window
+    drag (display, windowX, windowX + overview.getWidth() * 0.25f, overview.getCentreY());
+    CHECK (std::abs (display.getViewStart() - 1.0) < 1.0e-6);
+    // Clicking outside the window centres the view there.
+    const juce::Point<float> nearStart { overview.getX() + 2.0f, overview.getCentreY() };
+    display.mouseDown (mouseAt (display, nearStart, nearStart));
+    display.mouseUp (mouseAt (display, nearStart, nearStart));
+    CHECK (juce::exactlyEqual (display.getViewStart(), 0.0));
+
+    // Double-clicking outside the slice shows the whole sample.
+    const juce::Point<float> outside { display.xForTime (0.15), y };
+    display.mouseDoubleClick (mouseAt (display, outside, outside));
+    CHECK_FALSE (display.isZoomedIn());
+    CHECK (display.getReadout()[1] == juce::String::fromUTF8 ("0.50 s \xe2\x86\x92 0.70 s"));
+}
+
+TEST_CASE ("Zoomed in, handles move by smaller steps and snap only within 8 px on screen")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeLoop()).wasOk());
+    auto& display = f.editor->getSampleDisplay();
+    const auto& onsets = f.processor.getSample()->onsets;
+    REQUIRE (onsets.size() == 8);
+    f.processor.setSlice (0, { 0.5, 1.0 });
+    f.editor->syncWithProcessor();
+    const float y = static_cast<float> (display.getWaveformArea().getCentreY());
+
+    // 15 ms short of a beat: within 8 px of it at Fit (about 6 px), so it snaps...
+    const double target = onsets[5] - 0.015;
+    drag (display, display.xForTime (1.0), display.xForTime (target), y);
+    CHECK (juce::exactlyEqual (f.processor.getSlice (0).end, onsets[5]));
+
+    // ...but zoomed to 0.1 s across, 15 ms is over 100 px, so it goes where it's dropped, to the pixel.
+    f.processor.setSlice (0, { 0.5, 1.0 });
+    f.editor->syncWithProcessor();
+    display.setView (0.95, 0.1);
+    drag (display, display.xForTime (1.0), display.xForTime (1.0) + 10.0f, y);
+    const double step = 0.1 / display.getWaveformArea().getWidth();
+    CHECK (std::abs (f.processor.getSlice (0).end - (1.0 + 10.0 * step)) < 1.0e-6);
+}
+
+TEST_CASE ("Dragging a handle past the edge of a zoomed-in view scrolls the view along")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeFile ("two.wav", 2.0)).wasOk());
+    f.processor.setSnapToBeats (false);
+    f.processor.setSlice (0, { 0.5, 1.0 });
+    f.editor->syncWithProcessor();
+    auto& display = f.editor->getSampleDisplay();
+    display.setView (0.8, 0.25);
+    const auto area = display.getWaveformArea().toFloat();
+    const float y = area.getCentreY();
+
+    const juce::Point<float> from { display.xForTime (1.0), y };
+    const juce::Point<float> to { area.getRight() - 2.0f, y };
+    display.mouseDown (mouseAt (display, from, from));
+    display.mouseDrag (mouseAt (display, to, from));
+    const double endBefore = f.processor.getSlice (0).end;
+    for (int step = 0; step < 10; ++step)
+        display.autoScrollStep();
+    CHECK (display.getViewStart() > 0.8);
+    CHECK (f.processor.getSlice (0).end > endBefore); // the handle stays under the mouse as the view moves
+    CHECK (std::abs (display.xForTime (f.processor.getSlice (0).end) - to.x) < 1.0f);
+    display.mouseUp (mouseAt (display, to, from));
+
+    // Stopped: further steps do nothing.
+    const double start = display.getViewStart();
+    display.autoScrollStep();
+    CHECK (juce::exactlyEqual (display.getViewStart(), start));
+}
+
 // Run explicitly: ChopperTests "[snapshot]"
 TEST_CASE ("Write editor snapshots", "[.snapshot]")
 {
@@ -423,6 +636,11 @@ TEST_CASE ("Write editor snapshots", "[.snapshot]")
         f.editor->getPadGrid().onPadUp (pad);
     }
     write ("/tmp/chopper_ui_chopped.png");
+    f.editor->getSampleDisplay().zoomToSelectedSlice();
+    write ("/tmp/chopper_ui_zoomed.png");
+    f.editor->getSampleDisplay().setView (0.75, 0.004);
+    write ("/tmp/chopper_ui_zoomed_samples.png");
+    f.editor->getSampleDisplay().showWholeSample();
     f.processor.prepareToPlay (44100.0, 256);
     f.processor.requestPlay();
     juce::AudioBuffer<float> buffer (2, 256);

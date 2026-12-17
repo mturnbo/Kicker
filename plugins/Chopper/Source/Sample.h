@@ -13,6 +13,34 @@ inline constexpr double minSampleRate = 8000.0;
 inline constexpr double maxSampleRate = 384000.0;
 bool isSupportedSampleRate (double rate);
 
+// Min and max of a sample's audio (all channels together) over blocks of 16, 64, 256, 1024 and 4096 samples, so
+// the waveform can be drawn quickly at any zoom. Built on the loader thread with the sample.
+class PeakCache
+{
+public:
+    static constexpr int firstBlockSize = 16;
+    static constexpr int blockSizeFactor = 4;
+    static constexpr int numLevels = 5;
+
+    PeakCache() = default;
+    explicit PeakCache (const juce::AudioBuffer<float>&);
+
+    struct Level
+    {
+        int blockSize = 0;
+        std::vector<float> lows, highs; // per block; the last block may be short
+    };
+    const std::vector<Level>& getLevels() const { return levels; }
+
+    // Min and max of samples [start, end) of the audio this was built from, which must be passed in again for the
+    // ends that don't fill a block. Uses the coarsest level that fits, so the cost doesn't grow with the range.
+    juce::Range<float> getRange (const juce::AudioBuffer<float>&, int start, int end) const;
+
+private:
+    void accumulate (const juce::AudioBuffer<float>&, int level, int start, int end, float& low, float& high) const;
+    std::vector<Level> levels;
+};
+
 // One loaded sample: the audio as it came from the file, a copy resampled to the host's rate for playback, and
 // the onsets (beats) found in it.
 struct Sample
@@ -23,6 +51,7 @@ struct Sample
     double playbackSampleRate = 44100.0;
     juce::AudioBuffer<float> playback;
     std::vector<double> onsets; // seconds from the start, in order; worked out on load, not saved
+    PeakCache peaks;            // of original
 
     double lengthSeconds() const { return original.getNumSamples() / originalSampleRate; }
 };

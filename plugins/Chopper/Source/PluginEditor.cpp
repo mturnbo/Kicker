@@ -86,8 +86,8 @@ void ChopperAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (suite::colours::muted);
     g.setFont (suite::fonts::ui (11.0f));
-    g.drawText (juce::String::fromUTF8 ("Click pads in order to chop on the beats  \xc2\xb7  Drag a slice's handles, \xe2\x8c\x98 to skip snapping  \xc2\xb7  "
-                                        "Right-click a pad to clear it  \xc2\xb7  MIDI C1 to D#2"),
+    g.drawText (juce::String::fromUTF8 ("Click pads in order to chop on the beats  \xc2\xb7  Drag handles, \xe2\x8c\x98 to skip snapping  \xc2\xb7  "
+                                        "Pinch or \xe2\x8c\x98-scroll to zoom, double-click a slice to frame it  \xc2\xb7  Right-click a pad to clear it"),
                 hintBounds, juce::Justification::centred);
 }
 
