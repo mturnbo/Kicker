@@ -8,6 +8,7 @@ const juce::Identifier sampleTag { "Sample" };
 const juce::Identifier slicesTag { "Slices" };
 const juce::Identifier sliceTag { "Slice" };
 constexpr int stateVersion = 2; // 1 had the sample only, before the pads
+constexpr const char* snapAttribute = "snapToBeats";
 constexpr const char* fileNameAttribute = "fileName";
 constexpr const char* sampleRateAttribute = "originalSampleRate";
 constexpr const char* flacAttribute = "flac";
@@ -195,15 +196,28 @@ void ChopperAudioProcessor::triggerPad (int pad, float velocity, const chopper::
 
     const double rate = current->playbackSampleRate;
     const int length = current->playback.getNumSamples();
-    const auto first = static_cast<int> (std::llround (sliceStarts[static_cast<size_t> (pad)].load() * rate));
-    const auto end = static_cast<int> (std::llround (sliceEnds[static_cast<size_t> (pad)].load() * rate));
+    const auto slice = getSlice (pad);
+    const auto first = static_cast<int> (std::llround (slice.start * rate));
+    const auto end = static_cast<int> (std::llround (slice.end * rate));
     engine.noteOn (pad, velocity, juce::jlimit (0, length, first), juce::jlimit (0, length, end), padSettings);
 }
 
 chopper::Slice ChopperAudioProcessor::getSlice (int pad) const
 {
-    const auto index = static_cast<size_t> (pad);
-    return { sliceStarts[index].load(), sliceEnds[index].load() };
+    // Real-time safe: retries while a write is in progress, but never waits for long. Writes take nanoseconds,
+    // so the limit is only there in case the writer is preempted mid-write; then the pad plays nothing this time.
+    const auto& slot = sliceSlots[static_cast<size_t> (pad)];
+    for (int attempt = 0; attempt < 64; ++attempt)
+    {
+        const auto before = slot.version.load (std::memory_order_acquire);
+        if ((before & 1u) != 0)
+            continue;
+        const chopper::Slice slice { slot.start.load (std::memory_order_relaxed), slot.end.load (std::memory_order_relaxed) };
+        std::atomic_thread_fence (std::memory_order_acquire);
+        if (slot.version.load (std::memory_order_relaxed) == before)
+            return slice;
+    }
+    return {};
 }
 
 chopper::Slices ChopperAudioProcessor::getSlices() const
@@ -216,9 +230,44 @@ chopper::Slices ChopperAudioProcessor::getSlices() const
 
 void ChopperAudioProcessor::setSlice (int pad, chopper::Slice slice)
 {
-    const auto index = static_cast<size_t> (pad);
-    sliceStarts[index].store (slice.start);
-    sliceEnds[index].store (slice.end);
+    const juce::ScopedLock lock (sliceWriteLock);
+    auto& slot = sliceSlots[static_cast<size_t> (pad)];
+    slot.version.fetch_add (1, std::memory_order_acq_rel);
+    std::atomic_thread_fence (std::memory_order_release);
+    slot.start.store (slice.start, std::memory_order_relaxed);
+    slot.end.store (slice.end, std::memory_order_relaxed);
+    slot.version.fetch_add (1, std::memory_order_release);
+}
+
+bool ChopperAudioProcessor::assignDefaultSlice (int pad)
+{
+    if (! juce::isPositiveAndBelow (pad, chopper::numPads))
+        return false;
+    {
+        const juce::ScopedLock lock (sampleLock);
+        if (sample == nullptr || ! getSlice (pad).isEmpty())
+            return false;
+        const auto slice = chopper::nextDefaultSlice (pad, getSlices(), sample->onsets, sample->lengthSeconds());
+        if (slice.isEmpty())
+            return false;
+        setSlice (pad, slice);
+    }
+    notifyStateChanged();
+    return true;
+}
+
+void ChopperAudioProcessor::clearSlice (int pad)
+{
+    if (! juce::isPositiveAndBelow (pad, chopper::numPads) || getSlice (pad).isEmpty())
+        return;
+    setSlice (pad, {});
+    notifyStateChanged();
+}
+
+void ChopperAudioProcessor::setSnapToBeats (bool shouldSnap)
+{
+    if (snapToBeats.exchange (shouldSnap) != shouldSnap)
+        notifyStateChanged();
 }
 
 void ChopperAudioProcessor::setSlices (const chopper::Slices& slices)
@@ -286,7 +335,7 @@ juce::Result ChopperAudioProcessor::loadFileForGeneration (const juce::File& fil
     }
 
     setSample (std::get<std::shared_ptr<const chopper::Sample>> (std::move (result)));
-    setSlices (chopper::defaultSlices (sample->lengthSeconds()));
+    setSlices (chopper::firstSlices (sample->onsets, sample->lengthSeconds()));
     loadError.clear();
     triggerAsyncUpdate(); // tell the host, on the message thread, that the state changed
     return juce::Result::ok();
@@ -326,6 +375,7 @@ void ChopperAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement xml (stateTag);
     xml.setAttribute ("version", stateVersion);
+    xml.setAttribute (snapAttribute, getSnapToBeats());
 
     if (auto parameters = state.copyState().createXml())
         xml.addChildElement (parameters.release());
@@ -358,6 +408,8 @@ void ChopperAudioProcessor::setStateInformation (const void* data, int sizeInByt
     if (xml == nullptr || ! xml->hasTagName (stateTag))
         return;
 
+    snapToBeats.store (xml->getBoolAttribute (snapAttribute, true));
+
     // States from before the pads have no parameters: the pads start from their defaults.
     if (const auto* parameters = xml->getChildByName (state.state.getType()))
         state.replaceState (juce::ValueTree::fromXml (*parameters));
@@ -388,8 +440,8 @@ void ChopperAudioProcessor::setStateInformation (const void* data, int sizeInByt
         restored = *made;
     }
 
-    // Slices saved with the sample, or even chops for states from before the pads.
-    auto slices = chopper::defaultSlices (restored != nullptr ? restored->lengthSeconds() : 0.0);
+    // Slices saved with the sample, or a first slice for states from before the pads.
+    auto slices = restored != nullptr ? chopper::firstSlices (restored->onsets, restored->lengthSeconds()) : chopper::Slices {};
     if (const auto* saved = xml->getChildByName (slicesTag))
     {
         slices = {};

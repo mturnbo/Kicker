@@ -131,16 +131,84 @@ juce::String noteNameForPad (int pad)
     return juce::MidiMessage::getMidiNoteName (firstPadNote + pad, true, true, 3);
 }
 
-Slices defaultSlices (double sampleLengthSeconds)
+Slice nextDefaultSlice (int pad, const Slices& slices, const std::vector<double>& onsets, double sampleLengthSeconds)
 {
-    Slices slices;
-    for (int pad = 0; pad < numPads; ++pad)
-    {
-        const double start = pad * defaultSliceSeconds;
-        if (start < sampleLengthSeconds)
-            slices[static_cast<size_t> (pad)] = { start, juce::jmin (start + defaultSliceSeconds, sampleLengthSeconds) };
-    }
+    double start = 0.0;
+    for (int lower = pad - 1; lower >= 0; --lower)
+        if (const auto& slice = slices[static_cast<size_t> (lower)]; ! slice.isEmpty())
+        {
+            start = slice.end;
+            break;
+        }
+    if (start > sampleLengthSeconds - minSliceSeconds)
+        return {};
+
+    double end = start + fallbackSliceSeconds;
+    const auto next = std::find_if (onsets.begin(), onsets.end(), [start] (double onset) { return onset >= start + minSliceSeconds; });
+    if (next != onsets.end())
+        end = *next;
+    return { start, juce::jmin (end, sampleLengthSeconds) };
+}
+
+Slices firstSlices (const std::vector<double>& onsets, double sampleLengthSeconds)
+{
+    Slices slices {};
+    if (sampleLengthSeconds > 0.0)
+        slices[0] = nextDefaultSlice (0, slices, onsets, sampleLengthSeconds);
     return slices;
+}
+
+double snapToNearest (double time, const std::vector<double>& targets, double radius)
+{
+    // Targets are in order, so on a tie the earlier one wins.
+    double best = time;
+    double bestDistance = radius;
+    bool found = false;
+    for (const auto target : targets)
+        if (const double distance = std::abs (target - time); distance < bestDistance || (! found && distance <= radius))
+        {
+            best = target;
+            bestDistance = distance;
+            found = true;
+        }
+    return best;
+}
+
+Slice dragSlice (Slice original, SliceHandle handle, double delta, double sampleLength,
+                 const std::vector<double>& snapTargets, double snapRadius)
+{
+    const double minLength = juce::jmin (minSliceSeconds, sampleLength);
+    switch (handle)
+    {
+        case SliceHandle::start:
+        {
+            const double start = snapToNearest (original.start + delta, snapTargets, snapRadius);
+            return { juce::jlimit (0.0, original.end - minLength, start), original.end };
+        }
+        case SliceHandle::end:
+        {
+            const double end = snapToNearest (original.end + delta, snapTargets, snapRadius);
+            return { original.start, juce::jlimit (original.start + minLength, sampleLength, end) };
+        }
+        case SliceHandle::body:
+        {
+            const double length = original.end - original.start;
+            double start = original.start + delta;
+            const double snappedStart = snapToNearest (start, snapTargets, snapRadius);
+            const double snappedEnd = snapToNearest (start + length, snapTargets, snapRadius) - length;
+            const double startMove = std::abs (snappedStart - start);
+            const double endMove = std::abs (snappedEnd - start);
+            const bool startSnapped = ! juce::exactlyEqual (snappedStart, start);
+            const bool endSnapped = ! juce::exactlyEqual (snappedEnd, start);
+            if (startSnapped && (! endSnapped || startMove <= endMove))
+                start = snappedStart;
+            else if (endSnapped)
+                start = snappedEnd;
+            start = juce::jlimit (0.0, juce::jmax (0.0, sampleLength - length), start);
+            return { start, start + length };
+        }
+    }
+    return original;
 }
 
 juce::String padParameterId (int pad, const char* name)

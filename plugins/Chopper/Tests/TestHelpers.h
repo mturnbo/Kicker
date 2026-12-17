@@ -32,6 +32,21 @@ inline juce::AudioBuffer<float> makeSignal (int channels, int numSamples, double
     return buffer;
 }
 
+// A drum-like loop: a short decaying noise burst on every hit time.
+inline juce::AudioBuffer<float> clickLoop (const std::vector<double>& times, double seconds, double rate)
+{
+    juce::Random random (11);
+    juce::AudioBuffer<float> audio (1, static_cast<int> (seconds * rate));
+    audio.clear();
+    for (const auto time : times)
+    {
+        const auto start = static_cast<int> (std::llround (time * rate));
+        for (int i = 0; start + i < audio.getNumSamples() && i < static_cast<int> (0.1 * rate); ++i)
+            audio.addSample (0, start + i, 0.7f * std::exp (-static_cast<float> (i / rate) / 0.03f) * (random.nextFloat() * 2.0f - 1.0f));
+    }
+    return audio;
+}
+
 // Writes audio to a file in the format its extension names (wav, flac or aiff).
 inline juce::File writeAudioFile (const juce::File& file, const juce::AudioBuffer<float>& audio, double sampleRate, int bits = 16)
 {

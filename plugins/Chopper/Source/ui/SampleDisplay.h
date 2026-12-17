@@ -2,6 +2,8 @@
 
 #include <suite_ui/suite_ui.h>
 
+#include <optional>
+
 #include "Pads.h"
 #include "Sample.h"
 
@@ -41,8 +43,19 @@ private:
     bool pauseShown = false;
 };
 
-// The display card: file name and details, the transport (MIDI-in light, Rewind, Play/Pause), the Load sample
-// button, the waveform and its timeline.
+// A toggle in a rounded chip: teal when on, like the design's "Snap to beats".
+class ChipButton : public juce::Button
+{
+public:
+    explicit ChipButton (const juce::String& text);
+    int getIdealWidth() const;
+    void paintButton (juce::Graphics&, bool isMouseOverButton, bool isButtonDown) override;
+};
+
+// The display card: file name and details, the selected pad's slice readout, the Snap to beats chip, the
+// transport (MIDI-in light, Rewind, Play/Pause), the Load sample button, the waveform with the pads' slices and
+// the beats, and the timeline. The selected pad's slice has handles: drag an edge to move it, or the middle to
+// move the whole slice. Edges snap to beats while Snap to beats is on, unless Command is held.
 // With no sample it shows where to drop one. The waveform is drawn from min/max peaks per pixel column,
 // worked out when the sample or the size changes rather than on every paint.
 class SampleDisplay : public juce::Component
@@ -57,8 +70,24 @@ public:
     void setPlayhead (double seconds); // negative hides it
     void setPlaying (bool);            // the Play button shows Pause while playing
     void setMidiLit (bool);
-    // The pads' slices, shaded in pad colours with numbered tags; the selected pad's is brighter and edged.
+    // The pads' slices, shaded in pad colours with numbered tags; the selected pad's is brighter, with handles.
+    // Ignored while a slice is being dragged, so the drag isn't fought by the timer.
     void setSlices (const Slices&, int selectedPad);
+    void setSnapToBeats (bool);
+    bool isSnappingToBeats() const { return snapButton.getToggleState(); }
+
+    // Called while the selected pad's slice is dragged, and once when the drag ends.
+    std::function<void (int pad, Slice)> onSliceDragged;
+    std::function<void()> onSliceDragEnded;
+
+    // What a press at a point in the display would drag, if anything.
+    std::optional<SliceHandle> handleAt (juce::Point<float>) const;
+    float xForTime (double seconds) const;
+    // The readout for the selected pad: "PAD 6 · F1", "2.50 s → 3.00 s", "0.50 s" (or "empty").
+    juce::StringArray getReadout() const;
+    ChipButton& getSnapButton() { return snapButton; }
+    static constexpr float snapPixels = 8.0f;
+    static constexpr float handlePixels = 6.0f;
     const Slices& getSlices() const { return slices; }
     int getSelectedPad() const { return selectedPad; }
     double getPlayhead() const { return playhead; }
@@ -79,8 +108,15 @@ public:
 
     void paint (juce::Graphics&) override;
     void resized() override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
 
 private:
+    void paintBeats (juce::Graphics&, juce::Rectangle<int> area) const;
+    void paintHandles (juce::Graphics&, juce::Rectangle<int> area) const;
+    float paintReadout (juce::Graphics&, float right) const; // returns its left edge
     void rebuildPeaks();
     void paintWaveform (juce::Graphics&, juce::Rectangle<int> area) const;
     void paintTimeline (juce::Graphics&, juce::Rectangle<int> area) const;
@@ -91,6 +127,10 @@ private:
     juce::TextButton loadButton { juce::String::fromUTF8 ("Load sample\xe2\x80\xa6") };
     TransportButton rewindButton { TransportButton::Kind::rewind };
     TransportButton playButton { TransportButton::Kind::playPause };
+    ChipButton snapButton { "Snap to beats" };
+    std::optional<SliceHandle> dragging;
+    Slice dragOrigin;
+    float dragStartX = 0.0f;
     bool midiLit = false;
     std::shared_ptr<const Sample> sample;
     std::vector<std::pair<float, float>> peaks; // min and max of each column of the waveform area

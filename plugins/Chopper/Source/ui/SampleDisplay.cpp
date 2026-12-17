@@ -18,6 +18,8 @@ constexpr int loadButtonHeight = 22;
 constexpr int transportButtonSize = 22;
 constexpr int buttonGap = 6;
 constexpr int midiLightWidth = 56;
+constexpr int chipGap = 12;
+constexpr float readoutGap = 10.0f;
 constexpr float minLabelSpacing = 36.0f;
 constexpr float minTickSpacing = 5.0f;
 
@@ -80,6 +82,32 @@ void TransportButton::paintButton (juce::Graphics& g, bool isMouseOverButton, bo
     g.fillPath (path);
 }
 
+ChipButton::ChipButton (const juce::String& text) : juce::Button (text)
+{
+    setClickingTogglesState (true);
+}
+
+int ChipButton::getIdealWidth() const
+{
+    return juce::roundToInt (suite::textWidth (suite::fonts::ui (11.0f, suite::fonts::Weight::medium), getButtonText())) + 22;
+}
+
+void ChipButton::paintButton (juce::Graphics& g, bool isMouseOverButton, bool)
+{
+    const auto bounds = getLocalBounds().toFloat().reduced (0.5f);
+    const float radius = bounds.getHeight() * 0.5f;
+    const bool on = getToggleState();
+    const auto accent = suite::palette::teal;
+
+    g.setColour (on ? accent.withAlpha (0.14f) : suite::colours::segmentFill);
+    g.fillRoundedRectangle (bounds, radius);
+    g.setColour (on ? accent : (isMouseOverButton ? suite::colours::muted : suite::colours::border));
+    g.drawRoundedRectangle (bounds, radius, 1.0f);
+    g.setColour (on ? accent : suite::colours::muted);
+    g.setFont (suite::fonts::ui (11.0f, suite::fonts::Weight::medium));
+    g.drawText (getButtonText(), getLocalBounds(), juce::Justification::centred, false);
+}
+
 const juce::String SampleDisplay::emptyPrompt = "Drop a WAV, AIFF, MP3, FLAC or ALAC up to 10 s";
 
 TimelineSpacing chooseTimelineSpacing (double lengthSeconds, float widthPixels)
@@ -106,6 +134,100 @@ SampleDisplay::SampleDisplay()
     addAndMakeVisible (playButton);
     rewindButton.setEnabled (false);
     playButton.setEnabled (false);
+
+    snapButton.setToggleState (true, juce::dontSendNotification);
+    snapButton.setTooltip (juce::String::fromUTF8 ("Slice handles snap to the beats found in the sample. Hold â while dragging to place them freely."));
+    addAndMakeVisible (snapButton);
+}
+
+void SampleDisplay::setSnapToBeats (bool shouldSnap)
+{
+    snapButton.setToggleState (shouldSnap, juce::dontSendNotification);
+}
+
+float SampleDisplay::xForTime (double seconds) const
+{
+    const auto area = getWaveformArea().toFloat();
+    if (sample == nullptr || sample->lengthSeconds() <= 0.0)
+        return area.getX();
+    return area.getX() + static_cast<float> (juce::jlimit (0.0, 1.0, seconds / sample->lengthSeconds())) * area.getWidth();
+}
+
+std::optional<SliceHandle> SampleDisplay::handleAt (juce::Point<float> point) const
+{
+    const auto area = getWaveformArea().toFloat();
+    if (sample == nullptr || ! juce::isPositiveAndBelow (point.y - area.getY(), area.getHeight()))
+        return std::nullopt;
+    const auto& slice = slices[static_cast<size_t> (selectedPad)];
+    if (slice.isEmpty())
+        return std::nullopt;
+
+    const float left = xForTime (slice.start);
+    const float right = xForTime (slice.end);
+    const float toLeft = std::abs (point.x - left);
+    const float toRight = std::abs (point.x - right);
+    if (juce::jmin (toLeft, toRight) <= handlePixels)
+        return toLeft < toRight ? SliceHandle::start : SliceHandle::end;
+    if (point.x > left && point.x < right)
+        return SliceHandle::body;
+    return std::nullopt;
+}
+
+void SampleDisplay::mouseMove (const juce::MouseEvent& event)
+{
+    const auto handle = handleAt (event.position);
+    if (! handle.has_value())
+        setMouseCursor (juce::MouseCursor::NormalCursor);
+    else if (*handle == SliceHandle::body)
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    else
+        setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+}
+
+void SampleDisplay::mouseDown (const juce::MouseEvent& event)
+{
+    dragging = event.mods.isLeftButtonDown() ? handleAt (event.position) : std::nullopt;
+    if (! dragging.has_value())
+        return;
+    dragOrigin = slices[static_cast<size_t> (selectedPad)];
+    dragStartX = event.position.x;
+}
+
+void SampleDisplay::mouseDrag (const juce::MouseEvent& event)
+{
+    if (! dragging.has_value() || sample == nullptr)
+        return;
+
+    const double length = sample->lengthSeconds();
+    const double secondsPerPixel = length / juce::jmax (1, getWaveformArea().getWidth());
+    const double delta = (event.position.x - dragStartX) * secondsPerPixel;
+
+    // Beats, and the two ends of the sample, are the snap targets. Command drags freely.
+    std::vector<double> targets;
+    if (snapButton.getToggleState() && ! event.mods.isCommandDown())
+    {
+        targets = sample->onsets;
+        targets.push_back (0.0);
+        targets.push_back (length);
+    }
+
+    const auto moved = dragSlice (dragOrigin, *dragging, delta, length, targets, snapPixels * secondsPerPixel);
+    auto& slice = slices[static_cast<size_t> (selectedPad)];
+    if (juce::exactlyEqual (moved.start, slice.start) && juce::exactlyEqual (moved.end, slice.end))
+        return;
+    slice = moved;
+    repaint();
+    if (onSliceDragged)
+        onSliceDragged (selectedPad, moved);
+}
+
+void SampleDisplay::mouseUp (const juce::MouseEvent&)
+{
+    if (! dragging.has_value())
+        return;
+    dragging.reset();
+    if (onSliceDragEnded)
+        onSliceDragEnded();
 }
 
 void SampleDisplay::setPlaying (bool isPlaying)
@@ -163,6 +285,8 @@ void SampleDisplay::setDragHover (bool hovering)
 
 void SampleDisplay::setSlices (const Slices& newSlices, int newSelectedPad)
 {
+    if (dragging.has_value())
+        return;
     bool changed = newSelectedPad != selectedPad;
     for (size_t pad = 0; pad < slices.size(); ++pad)
         changed = changed || ! juce::exactlyEqual (slices[pad].start, newSlices[pad].start)
@@ -206,8 +330,10 @@ juce::String SampleDisplay::getDetailText() const
 
     const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
     const auto channels = sample->original.getNumChannels() == 1 ? "Mono" : "Stereo";
+    const auto beats = sample->onsets.size();
     return juce::String (sample->lengthSeconds(), 2) + " s" + dot
-         + juce::String (sample->originalSampleRate / 1000.0, 1) + " kHz" + dot + channels;
+         + juce::String (sample->originalSampleRate / 1000.0, 1) + " kHz" + dot + channels + dot
+         + juce::String (beats) + (beats == 1 ? " beat" : " beats");
 }
 
 void SampleDisplay::resized()
@@ -216,6 +342,8 @@ void SampleDisplay::resized()
     loadButton.setBounds (getWidth() - padding - loadButtonWidth, buttonY, loadButtonWidth, loadButtonHeight);
     playButton.setBounds (loadButton.getX() - buttonGap - transportButtonSize, buttonY, transportButtonSize, transportButtonSize);
     rewindButton.setBounds (playButton.getX() - buttonGap - transportButtonSize, buttonY, transportButtonSize, transportButtonSize);
+    const int chipWidth = snapButton.getIdealWidth();
+    snapButton.setBounds (getMidiLightArea().getX() - chipGap - chipWidth, buttonY, chipWidth, loadButtonHeight);
     rebuildPeaks();
 }
 
@@ -267,7 +395,9 @@ void SampleDisplay::paint (juce::Graphics& g)
         g.drawText ("MIDI in", area.withTrimmedLeft (13.0f), juce::Justification::centredLeft, false);
     }
 
-    auto row = juce::Rectangle<int> (padding, 6, getMidiLightArea().getX() - padding - 12, topRowHeight);
+    // The readout sits right-aligned before the Snap to beats chip; the name and details take what's left.
+    const float readoutLeft = paintReadout (g, static_cast<float> (snapButton.getX() - chipGap));
+    auto row = juce::Rectangle<int> (padding, 6, juce::jmax (0, static_cast<int> (readoutLeft) - 16 - padding), topRowHeight);
     const auto titleFont = suite::fonts::ui (13.0f, suite::fonts::Weight::semiBold);
     const auto title = getTitleText();
     g.setColour (sample != nullptr ? suite::colours::text : suite::colours::muted);
@@ -322,8 +452,79 @@ void SampleDisplay::paint (juce::Graphics& g)
     }
 
     paintSlices (g, waveformArea);
+    paintBeats (g, waveformArea);
     paintWaveform (g, waveformArea);
+    paintHandles (g, waveformArea);
     paintTimeline (g, getTimelineArea());
+}
+
+juce::StringArray SampleDisplay::getReadout() const
+{
+    if (sample == nullptr)
+        return {};
+    const auto dot = juce::String::fromUTF8 (" \xc2\xb7 ");
+    const auto& slice = slices[static_cast<size_t> (selectedPad)];
+    juce::StringArray parts { "PAD " + juce::String (selectedPad + 1) + dot + noteNameForPad (selectedPad) };
+    if (slice.isEmpty())
+    {
+        parts.add ("empty");
+        return parts;
+    }
+    parts.add (juce::String (slice.start, 2) + juce::String::fromUTF8 (" s \xe2\x86\x92 ") + juce::String (slice.end, 2) + " s");
+    parts.add (juce::String (slice.length(), 2) + " s");
+    return parts;
+}
+
+float SampleDisplay::paintReadout (juce::Graphics& g, float right) const
+{
+    const auto parts = getReadout();
+    if (parts.isEmpty())
+        return right;
+
+    const auto colour = padColour (selectedPad);
+    const bool empty = slices[static_cast<size_t> (selectedPad)].isEmpty();
+    const auto font = suite::fonts::mono (11.0f);
+    const auto strong = suite::fonts::mono (11.0f, true);
+    float x = right;
+    for (int i = parts.size(); --i >= 0;)
+    {
+        const auto& part = parts[i];
+        const auto& partFont = i == 0 ? strong : font;
+        const float width = std::ceil (suite::textWidth (partFont, part)) + 1.0f;
+        x -= width;
+        g.setColour (empty && i > 0 ? suite::colours::muted : colour);
+        g.setFont (partFont);
+        g.drawText (part, juce::Rectangle<float> (x, 6.0f, width, static_cast<float> (topRowHeight)), juce::Justification::centredLeft, false);
+        if (i > 0)
+            x -= readoutGap;
+    }
+    return x;
+}
+
+void SampleDisplay::paintBeats (juce::Graphics& g, juce::Rectangle<int> area) const
+{
+    g.setColour (suite::colours::text.withAlpha (0.16f));
+    for (const auto onset : sample->onsets)
+        g.fillRect (xForTime (onset) - 0.5f, static_cast<float> (area.getY()), 1.0f, static_cast<float> (area.getHeight()));
+}
+
+void SampleDisplay::paintHandles (juce::Graphics& g, juce::Rectangle<int> area) const
+{
+    const auto& slice = slices[static_cast<size_t> (selectedPad)];
+    if (slice.isEmpty())
+        return;
+
+    const auto colour = padColour (selectedPad);
+    const float centre = static_cast<float> (area.getCentreY());
+    for (const float x : { xForTime (slice.start), xForTime (slice.end) })
+    {
+        const juce::Rectangle<float> grip (x - 3.5f, centre - 10.0f, 7.0f, 20.0f);
+        g.setColour (colour);
+        g.fillRoundedRectangle (grip, 2.0f);
+        g.setColour (suite::colours::background.withAlpha (0.6f));
+        g.fillRect (grip.getCentreX() - 1.5f, centre - 5.0f, 1.0f, 10.0f);
+        g.fillRect (grip.getCentreX() + 0.5f, centre - 5.0f, 1.0f, 10.0f);
+    }
 }
 
 void SampleDisplay::paintSlices (juce::Graphics& g, juce::Rectangle<int> area) const

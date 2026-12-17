@@ -151,47 +151,6 @@ TEST_CASE ("Pads sit on C1 to D#2 in Drum Rack order")
     CHECK (chopper::noteNameForPad (15) == "D#2");
 }
 
-TEST_CASE ("Default slices are even 0.5 s chops, cut at the end of the sample")
-{
-    SECTION ("a 4.21 s loop fills nine pads, the last one short")
-    {
-        const auto slices = chopper::defaultSlices (4.21);
-        for (int pad = 0; pad < 8; ++pad)
-        {
-            CHECK (slices[static_cast<size_t> (pad)].start == pad * 0.5);
-            CHECK (slices[static_cast<size_t> (pad)].end == pad * 0.5 + 0.5);
-        }
-        CHECK (slices[8].start == 4.0);
-        CHECK (slices[8].end == 4.21);
-        for (int pad = 9; pad < chopper::numPads; ++pad)
-            CHECK (slices[static_cast<size_t> (pad)].isEmpty());
-    }
-    SECTION ("a sample shorter than one chop is all on pad 1")
-    {
-        const auto slices = chopper::defaultSlices (0.3);
-        CHECK (slices[0].start == 0.0);
-        CHECK (slices[0].end == 0.3);
-        CHECK (slices[1].isEmpty());
-    }
-    SECTION ("a sample of exactly 1 s fills two pads")
-    {
-        const auto slices = chopper::defaultSlices (1.0);
-        CHECK (slices[1].end == 1.0);
-        CHECK (slices[2].isEmpty());
-    }
-    SECTION ("a 10 s sample fills all 16 pads")
-    {
-        const auto slices = chopper::defaultSlices (10.0);
-        CHECK (slices[15].start == 7.5);
-        CHECK (slices[15].end == 8.0);
-    }
-    SECTION ("no sample, no slices")
-    {
-        for (const auto& slice : chopper::defaultSlices (0.0))
-            CHECK (slice.isEmpty());
-    }
-}
-
 TEST_CASE ("A one-shot pad plays its slice to the end and ignores note-off")
 {
     const auto sample = makeSample (2, 4000);
@@ -505,6 +464,7 @@ TEST_CASE ("MIDI notes play the pads' slices from the exact sample they arrive o
     PadFixture f;
     f.load (2, 44100 * 2);
     f.plain();
+    f.processor.setSlice (1, { 0.5, 1.0 });
     const auto sample = f.processor.getSample();
     const int half = 22050;
 
@@ -547,6 +507,7 @@ TEST_CASE ("Clicking a pad auditions it; a gate pad plays until the click ends")
     f.load (1, 44100);
     f.plain();
     setParameter (f.processor, 1, chopper::padParam::mode, 1.0f);
+    REQUIRE (f.processor.assignDefaultSlice (1));
 
     f.processor.startAudition (1);
     auto out = f.render (4);
@@ -632,16 +593,16 @@ TEST_CASE ("Pad parameters and slices come back with the state")
     CHECK (slices[9].isEmpty());
 }
 
-TEST_CASE ("Loading a file resets the slices to even chops; restoring a state from before the pads uses defaults")
+TEST_CASE ("Loading a file starts the slices again from pad 1; restoring a state from before the pads does the same")
 {
     PadFixture f;
     f.load (1, 44100 * 3);
     f.processor.setSlice (0, { 1.0, 1.25 });
     setParameter (f.processor, 0, chopper::padParam::pitch, 7.0f);
-    f.load (1, 44100); // 1 s
+    f.load (1, 44100); // 1 s, one onset at the start: pad 1 runs 0.5 s
     CHECK (f.processor.getSlice (0).start == 0.0);
     CHECK (f.processor.getSlice (0).end == 0.5);
-    CHECK (f.processor.getSlice (2).isEmpty());
+    CHECK (f.processor.getSlice (1).isEmpty());
     CHECK (getParameter (f.processor, 0, chopper::padParam::pitch) == 7.0f); // a new sample keeps the sound
 
     // A version 1 state has only the sample.
@@ -659,8 +620,8 @@ TEST_CASE ("Loading a file resets the slices to even chops; restoring a state fr
     setParameter (restored, 0, chopper::padParam::pitch, -5.0f);
     restored.setStateInformation (old.getData(), static_cast<int> (old.getSize()));
     REQUIRE (restored.getSample() != nullptr);
-    CHECK (restored.getSlice (1).end == 1.0);
-    CHECK (restored.getSlice (2).isEmpty());
+    CHECK (restored.getSlice (0).end == 0.5);
+    CHECK (restored.getSlice (1).isEmpty());
     CHECK (getParameter (restored, 0, chopper::padParam::pitch) == 0.0f);
 }
 

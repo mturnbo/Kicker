@@ -13,7 +13,8 @@ inline constexpr double minSampleRate = 8000.0;
 inline constexpr double maxSampleRate = 384000.0;
 bool isSupportedSampleRate (double rate);
 
-// One loaded sample: the audio as it came from the file, and a copy resampled to the host's rate for playback.
+// One loaded sample: the audio as it came from the file, a copy resampled to the host's rate for playback, and
+// the onsets (beats) found in it.
 struct Sample
 {
     juce::String fileName;
@@ -21,6 +22,7 @@ struct Sample
     juce::AudioBuffer<float> original;
     double playbackSampleRate = 44100.0;
     juce::AudioBuffer<float> playback;
+    std::vector<double> onsets; // seconds from the start, in order; worked out on load, not saved
 
     double lengthSeconds() const { return original.getNumSamples() / originalSampleRate; }
 };
@@ -34,7 +36,8 @@ std::variant<std::shared_ptr<const Sample>, juce::String> readSampleFile (const 
                                                                          juce::AudioFormatManager&,
                                                                          double playbackSampleRate);
 
-// Builds a Sample from audio already in memory: checks the channel count and length and resamples.
+// Builds a Sample from audio already in memory: checks the channel count and length, resamples and finds the
+// onsets.
 std::variant<std::shared_ptr<const Sample>, juce::String> makeSample (const juce::String& fileName,
                                                                      juce::AudioBuffer<float> original,
                                                                      double originalSampleRate,

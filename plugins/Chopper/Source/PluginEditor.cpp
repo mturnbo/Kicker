@@ -43,9 +43,21 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
 
     padGrid.onPadDown = [this] (int pad)
     {
+        // An empty pad gets its slice on its first click: from where the pad below it ends, to the next beat.
+        chopperProcessor.assignDefaultSlice (pad);
         selectPad (pad);
         chopperProcessor.startAudition (pad);
     };
+    padGrid.onPadSelected = [this] (int pad) { selectPad (pad); };
+    padGrid.onClearSlice = [this] (int pad)
+    {
+        chopperProcessor.clearSlice (pad);
+        syncWithProcessor();
+    };
+
+    display.onSliceDragged = [this] (int pad, chopper::Slice slice) { chopperProcessor.setSlice (pad, slice); };
+    display.onSliceDragEnded = [this] { chopperProcessor.notifyStateChanged(); };
+    display.getSnapButton().onClick = [this] { chopperProcessor.setSnapToBeats (display.getSnapButton().getToggleState()); };
     padGrid.onPadUp = [this] (int pad) { chopperProcessor.stopAudition (pad); };
     addAndMakeVisible (padGrid);
     addAndMakeVisible (padSettings);
@@ -74,8 +86,8 @@ void ChopperAudioProcessorEditor::paint (juce::Graphics& g)
 
     g.setColour (suite::colours::muted);
     g.setFont (suite::fonts::ui (11.0f));
-    g.drawText (juce::String::fromUTF8 ("Click a pad to select and hear it  \xc2\xb7  Pads play from MIDI C1 to D#2  \xc2\xb7  "
-                                        "Drop a WAV, AIFF, MP3, FLAC or Apple Lossless file up to 10 s"),
+    g.drawText (juce::String::fromUTF8 ("Click pads in order to chop on the beats  \xc2\xb7  Drag a slice's handles, \xe2\x8c\x98 to skip snapping  \xc2\xb7  "
+                                        "Right-click a pad to clear it  \xc2\xb7  MIDI C1 to D#2"),
                 hintBounds, juce::Justification::centred);
 }
 
@@ -151,6 +163,7 @@ void ChopperAudioProcessorEditor::syncWithProcessor()
         midiLitUntil = now + 150.0;
     }
     display.setMidiLit (now < midiLitUntil);
+    display.setSnapToBeats (chopperProcessor.getSnapToBeats());
 
     const auto slices = chopperProcessor.getSlices();
     display.setSlices (slices, padGrid.getSelectedPad());

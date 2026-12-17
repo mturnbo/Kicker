@@ -1,4 +1,5 @@
 #include "Sample.h"
+#include "Onsets.h"
 
 #include <array>
 #include <cmath>
@@ -83,6 +84,7 @@ std::variant<std::shared_ptr<const Sample>, juce::String> makeSample (const juce
     sample->originalSampleRate = originalSampleRate;
     sample->playbackSampleRate = playbackSampleRate;
     sample->playback = resample (original, originalSampleRate, playbackSampleRate);
+    sample->onsets = detectOnsets (original, originalSampleRate);
     sample->original = std::move (original);
     return std::shared_ptr<const Sample> (std::move (sample));
 }

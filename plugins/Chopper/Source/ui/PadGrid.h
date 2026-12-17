@@ -8,7 +8,8 @@ namespace chopper::ui
 {
 // The PADS card: 16 pads in a 4x4 grid laid out like a Drum Rack, pad 1 at the bottom left and pad 16 at the top
 // right. Each pad shows its number, note, slice length and colour, with R and G badges when it plays reversed
-// or in gate mode. Pads with no slice are dimmed. Pressing a pad selects it and plays it until release.
+// or in gate mode. Pads with no slice are dimmed. Pressing a pad selects it and plays it until release;
+// right-clicking selects it and offers Clear slice.
 class PadGrid : public juce::Component
 {
 public:
@@ -33,6 +34,8 @@ public:
 
     std::function<void (int pad)> onPadDown;
     std::function<void (int pad)> onPadUp;
+    std::function<void (int pad)> onPadSelected; // right-click: select without playing
+    std::function<void (int pad)> onClearSlice;
 
     static constexpr int padWidth = 74;
     static constexpr int padHeight = 60;

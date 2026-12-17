@@ -20,7 +20,34 @@ struct EditorFixture
         return testing::writeAudioFile (folder.directory.getChildFile (name),
                                         testing::makeSignal (channels, static_cast<int> (seconds * 44100.0), 44100.0), 44100.0);
     }
+
+    // A 2 s loop with a hit every 0.25 s.
+    juce::File writeLoop()
+    {
+        std::vector<double> hits;
+        for (int step = 0; step < 8; ++step)
+            hits.push_back (step * 0.25);
+        return testing::writeAudioFile (folder.directory.getChildFile ("loop.wav"), testing::clickLoop (hits, 2.0, 44100.0), 44100.0);
+    }
 };
+
+juce::MouseEvent mouseAt (juce::Component& component, juce::Point<float> position, juce::Point<float> downPosition,
+                          juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+{
+    const auto now = juce::Time::getCurrentTime();
+    return { juce::Desktop::getInstance().getMainMouseSource(), position, mods, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+             &component, &component, now, downPosition, now, 1, position != downPosition };
+}
+
+// Presses at one x on the waveform's middle, drags to another and lets go.
+void drag (juce::Component& component, float fromX, float toX, float y, juce::ModifierKeys mods = juce::ModifierKeys::leftButtonModifier)
+{
+    const juce::Point<float> from { fromX, y };
+    const juce::Point<float> to { toX, y };
+    component.mouseDown (mouseAt (component, from, from, mods));
+    component.mouseDrag (mouseAt (component, to, from, mods));
+    component.mouseUp (mouseAt (component, to, from, mods.withoutMouseButtons()));
+}
 }
 
 TEST_CASE ("Editor builds at its fixed size and tears down cleanly")
@@ -53,7 +80,9 @@ TEST_CASE ("A loaded sample shows its name, details and waveform")
     auto& display = f.editor->getSampleDisplay();
     CHECK_FALSE (display.isShowingEmptyPrompt());
     CHECK (display.getTitleText() == "amen_120.wav");
-    CHECK (display.getDetailText() == juce::String::fromUTF8 ("4.21 s \xc2\xb7 44.1 kHz \xc2\xb7 Stereo"));
+    CHECK (display.getDetailText() == juce::String::fromUTF8 ("4.21 s \xc2\xb7 44.1 kHz \xc2\xb7 Stereo \xc2\xb7 ")
+                                       + juce::String (f.processor.getSample()->onsets.size())
+                                       + (f.processor.getSample()->onsets.size() == 1 ? " beat" : " beats"));
 
     // One min/max pair per pixel column, worked out once rather than on every paint.
     const auto& peaks = display.getPeaks();
@@ -205,6 +234,8 @@ TEST_CASE ("The grid shows each pad's slice, and R and G for reversed and gate p
     REQUIRE (f.processor.loadFile (f.writeFile ("amen_120.wav", 4.21, 2)).wasOk());
     f.processor.state.getParameter ("pad3_direction")->setValueNotifyingHost (1.0f);
     f.processor.state.getParameter ("pad5_mode")->setValueNotifyingHost (1.0f);
+    for (int pad = 1; pad < 9; ++pad)
+        f.editor->getPadGrid().onPadDown (pad);
     f.editor->syncWithProcessor();
 
     auto& grid = f.editor->getPadGrid();
@@ -216,7 +247,7 @@ TEST_CASE ("The grid shows each pad's slice, and R and G for reversed and gate p
     CHECK (grid.getPad (9).slice.isEmpty());
 
     const auto& slices = f.editor->getSampleDisplay().getSlices();
-    CHECK (juce::exactlyEqual (slices[8].end, 4.21));
+    CHECK (juce::exactlyEqual (slices[8].end, 4.21)); // no beats in this signal: 0.5 s chops, the last one cut
 }
 
 TEST_CASE ("Clicking a pad selects it, shows its settings and auditions it")
@@ -279,6 +310,85 @@ TEST_CASE ("MIDI hits flash their pads")
     CHECK_FALSE (f.editor->getPadGrid().isLit (0));
 }
 
+TEST_CASE ("Clicking empty pads chops on the beats; the header shows the selected slice")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeLoop()).wasOk());
+    auto& grid = f.editor->getPadGrid();
+    auto& display = f.editor->getSampleDisplay();
+    f.editor->syncWithProcessor();
+    CHECK (display.getDetailText().endsWith ("8 beats"));
+    CHECK_FALSE (grid.getPad (0).slice.isEmpty());
+    CHECK (grid.getPad (1).slice.isEmpty());
+
+    for (int pad = 0; pad < 8; ++pad)
+    {
+        grid.onPadDown (pad);
+        grid.onPadUp (pad);
+    }
+    f.editor->syncWithProcessor();
+    for (int pad = 0; pad < 8; ++pad)
+    {
+        INFO ("pad " << pad + 1);
+        CHECK (std::abs (grid.getPad (pad).slice.start - pad * 0.25) < 0.005);
+    }
+
+    grid.onPadDown (5);
+    grid.onPadUp (5);
+    const auto readout = display.getReadout();
+    REQUIRE (readout.size() == 3);
+    CHECK (readout[0] == juce::String::fromUTF8 ("PAD 6 \xc2\xb7 F1"));
+    CHECK (readout[1].startsWith ("1.2"));
+    CHECK (readout[2].startsWith ("0.2"));
+
+    grid.onPadSelected (12);
+    CHECK (display.getReadout()[1] == "empty");
+    CHECK (f.processor.getSlice (12).isEmpty()); // selecting by right-click doesn't make a slice
+
+    grid.onClearSlice (5);
+    CHECK (f.processor.getSlice (5).isEmpty());
+    CHECK (grid.getPad (5).slice.isEmpty());
+}
+
+TEST_CASE ("The selected slice's handles drag its edges and body, snapping to beats unless Command is held")
+{
+    EditorFixture f;
+    REQUIRE (f.processor.loadFile (f.writeLoop()).wasOk());
+    auto& display = f.editor->getSampleDisplay();
+    f.processor.setSlice (0, { 0.5, 1.0 });
+    f.editor->syncWithProcessor();
+    const float y = static_cast<float> (display.getWaveformArea().getCentreY());
+    const float pixelsPerSecond = static_cast<float> (display.getWaveformArea().getWidth()) / 2.0f;
+
+    CHECK (display.handleAt ({ display.xForTime (0.5), y }) == chopper::SliceHandle::start);
+    CHECK (display.handleAt ({ display.xForTime (1.0) + 3.0f, y }) == chopper::SliceHandle::end);
+    CHECK (display.handleAt ({ display.xForTime (0.75), y }) == chopper::SliceHandle::body);
+    CHECK_FALSE (display.handleAt ({ display.xForTime (1.5), y }).has_value());
+    CHECK_FALSE (display.handleAt ({ display.xForTime (0.75), 2.0f }).has_value()); // above the waveform
+
+    // The end dragged near the beat at 1.25 s lands on it (the beat is found within a few ms of it).
+    drag (display, display.xForTime (1.0), display.xForTime (1.0) + 0.24f * pixelsPerSecond, y);
+    const auto& onsets = f.processor.getSample()->onsets;
+    CHECK (juce::exactlyEqual (f.processor.getSlice (0).end, onsets[5]));
+    CHECK (juce::exactlyEqual (f.processor.getSlice (0).start, 0.5));
+
+    // With Command held it goes where it's dropped.
+    const auto command = juce::ModifierKeys (juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::commandModifier);
+    const float endX = display.xForTime (f.processor.getSlice (0).end);
+    drag (display, endX, endX - 0.03f * pixelsPerSecond, y, command);
+    CHECK (std::abs (f.processor.getSlice (0).end - (onsets[5] - 0.03)) < 2.0 / pixelsPerSecond);
+
+    // With snapping off, too.
+    display.getSnapButton().setToggleState (false, juce::sendNotificationSync);
+    CHECK_FALSE (f.processor.getSnapToBeats());
+    f.processor.setSlice (0, { 0.5, 1.0 });
+    f.editor->syncWithProcessor();
+    drag (display, display.xForTime (0.75), display.xForTime (0.75) + 0.23f * pixelsPerSecond, y);
+    const auto moved = f.processor.getSlice (0);
+    CHECK (std::abs (moved.start - 0.73) < 2.0 / pixelsPerSecond);
+    CHECK (std::abs (moved.length() - 0.5) < 1.0e-9);
+}
+
 // Run explicitly: ChopperTests "[snapshot]"
 TEST_CASE ("Write editor snapshots", "[.snapshot]")
 {
@@ -306,6 +416,13 @@ TEST_CASE ("Write editor snapshots", "[.snapshot]")
     f.editor->getPadGrid().onPadDown (5);
     f.editor->getPadGrid().onPadUp (5);
     write ("/tmp/chopper_ui_pads.png");
+    REQUIRE (f.processor.loadFile (f.writeLoop()).wasOk());
+    for (int pad = 0; pad < 6; ++pad)
+    {
+        f.editor->getPadGrid().onPadDown (pad);
+        f.editor->getPadGrid().onPadUp (pad);
+    }
+    write ("/tmp/chopper_ui_chopped.png");
     f.processor.prepareToPlay (44100.0, 256);
     f.processor.requestPlay();
     juce::AudioBuffer<float> buffer (2, 256);
