@@ -50,22 +50,21 @@ float peak (const juce::AudioBuffer<float>& buffer, int start, int length)
 }
 }
 
-TEST_CASE ("A MIDI note plays the whole sample from the exact sample it arrives on")
+TEST_CASE ("Play plays the whole sample once, untouched")
 {
     PlaybackFixture f;
     f.load ("stereo.wav", 2, 1000);
     const auto sample = f.processor.getSample();
 
-    constexpr int noteAt = 300; // in the second block
-    const auto out = f.render (8, noteAt);
+    f.processor.requestPlay();
+    const auto out = f.render (8);
 
-    CHECK (peak (out, 0, noteAt) == 0.0f);
     for (int channel = 0; channel < 2; ++channel)
         for (int i = 0; i < sample->playback.getNumSamples(); ++i)
-            REQUIRE (juce::exactlyEqual (out.getSample (channel, noteAt + i), sample->playback.getSample (channel, i)));
-    CHECK (peak (out, noteAt + 1000, out.getNumSamples() - noteAt - 1000) == 0.0f); // one-shot: silence after the end
+            REQUIRE (juce::exactlyEqual (out.getSample (channel, i), sample->playback.getSample (channel, i)));
+    CHECK (peak (out, 1000, out.getNumSamples() - 1000) == 0.0f);
 
-    CHECK (f.processor.getMidiNoteCount() == 1);
+    CHECK (f.processor.getMidiNoteCount() == 0);
     CHECK (f.processor.getHitCount() == 1);
 }
 
@@ -74,23 +73,13 @@ TEST_CASE ("A mono sample plays on both channels")
     PlaybackFixture f;
     f.load ("mono.wav", 1, 500);
     const auto sample = f.processor.getSample();
-    const auto out = f.render (4, 0);
+    f.processor.requestPlay();
+    const auto out = f.render (4);
     for (int i = 0; i < 500; ++i)
     {
         REQUIRE (juce::exactlyEqual (out.getSample (0, i), sample->playback.getSample (0, i)));
         REQUIRE (juce::exactlyEqual (out.getSample (1, i), sample->playback.getSample (0, i)));
     }
-}
-
-TEST_CASE ("Velocity sets the level")
-{
-    PlaybackFixture f;
-    f.load ("loop.wav", 1, 2000);
-    const auto sample = f.processor.getSample();
-    const auto out = f.render (10, 0, 0.5f);
-    const float gain = juce::MidiMessage::noteOn (1, 36, 0.5f).getFloatVelocity(); // 64 / 127
-    for (int i = 0; i < 2000; i += 37)
-        CHECK_THAT (out.getSample (0, i), WithinAbs (gain * sample->playback.getSample (0, i), 1.0e-6));
 }
 
 TEST_CASE ("Play starts the sample, the playhead follows it, and Pause fades it out and holds the position")
@@ -194,21 +183,6 @@ TEST_CASE ("Rewind and Pause while stopped do nothing")
     CHECK (peak (out, 0, out.getNumSamples()) == 0.0f);
 }
 
-TEST_CASE ("A MIDI note while paused plays the whole sample from the start")
-{
-    PlaybackFixture f;
-    f.load ("long.wav", 1, 44100);
-    const auto sample = f.processor.getSample();
-    f.processor.requestPlay();
-    f.render (20);
-    f.processor.requestPause();
-    f.render (1);
-
-    const auto out = f.render (4, 0);
-    for (int i = 0; i < 4 * blockSize; i += 7)
-        REQUIRE (juce::exactlyEqual (out.getSample (0, i), sample->playback.getSample (0, i)));
-}
-
 TEST_CASE ("At the end of the sample playback stops and goes back to the start")
 {
     PlaybackFixture f;
@@ -227,20 +201,6 @@ TEST_CASE ("At the end of the sample playback stops and goes back to the start")
         REQUIRE (juce::exactlyEqual (out.getSample (0, i), sample->playback.getSample (0, i)));
 }
 
-TEST_CASE ("Retriggering restarts the sample and fades the previous hit out")
-{
-    PlaybackFixture f;
-    f.load ("loop.wav", 1, 20000);
-    const auto sample = f.processor.getSample();
-    f.render (4, 0);
-    const auto out = f.render (100, 10);
-
-    // After the short fade, only the new hit is playing.
-    const int fade = static_cast<int> (chopper::SamplePlayer::fadeSeconds * rate);
-    for (int i = fade; i < 5000; i += 41)
-        REQUIRE (juce::exactlyEqual (out.getSample (0, 10 + i), sample->playback.getSample (0, i)));
-}
-
 TEST_CASE ("With no sample, notes and Play are silent and safe")
 {
     PlaybackFixture f;
@@ -255,7 +215,8 @@ TEST_CASE ("Loading a new sample during playback stops the old one, resets the p
 {
     PlaybackFixture f;
     f.load ("first.wav", 2, 40000);
-    f.render (4, 0);
+    f.processor.requestPlay();
+    f.render (4);
     REQUIRE (f.processor.isPlaying());
 
     f.load ("second.wav", 1, 3000);
@@ -265,7 +226,8 @@ TEST_CASE ("Loading a new sample during playback stops the old one, resets the p
     CHECK (peak (out, 0, out.getNumSamples()) == 0.0f);
 
     const auto second = f.processor.getSample();
-    out = f.render (20, 0);
+    f.processor.requestPlay();
+    out = f.render (20);
     for (int i = 0; i < 3000; i += 13)
         REQUIRE (juce::exactlyEqual (out.getSample (0, i), second->playback.getSample (0, i)));
 }

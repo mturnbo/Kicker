@@ -4,6 +4,7 @@ add_executable(ChopperTests
     SampleTests.cpp
     StateTests.cpp
     PlaybackTests.cpp
+    PadTests.cpp
     EditorTests.cpp
     VersionTests.cpp
 )

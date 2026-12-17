@@ -5,6 +5,9 @@ namespace
 {
 const juce::Identifier stateTag { "ChopperState" };
 const juce::Identifier sampleTag { "Sample" };
+const juce::Identifier slicesTag { "Slices" };
+const juce::Identifier sliceTag { "Slice" };
+constexpr int stateVersion = 2; // 1 had the sample only, before the pads
 constexpr const char* fileNameAttribute = "fileName";
 constexpr const char* sampleRateAttribute = "originalSampleRate";
 constexpr const char* flacAttribute = "flac";
@@ -59,6 +62,8 @@ void ChopperAudioProcessor::prepareToPlay (double sampleRate, int samplesPerBloc
     if (chopper::isSupportedSampleRate (sampleRate))
         hostRate.store (sampleRate);
     player.prepare (sampleRate);
+    engine.prepare (sampleRate);
+    activeVoices.store (0);
     playingSample = nullptr;
     paused = false;
     resumePosition = 0;
@@ -99,6 +104,7 @@ void ChopperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     if (current != playingSample)
     {
         player.stopNow();
+        engine.stopAll();
         playingSample = current;
         paused = false;
         resumePosition = 0;
@@ -124,30 +130,52 @@ void ChopperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         ++hitCount;
     }
 
-    // Render up to each note-on so notes start on the exact sample. Velocity sets the level.
+    padReader.read (padSettings);
+
+    const auto starts = auditionStarts.exchange (0);
+    const auto stops = auditionStops.exchange (0);
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+    {
+        if ((starts & (1u << pad)) != 0)
+            triggerPad (pad, 1.0f, current);
+        if ((stops & (1u << pad)) != 0)
+            engine.noteOff (pad, padSettings);
+    }
+
+    // Render up to each note so it starts or releases on the exact sample.
     const int numSamples = buffer.getNumSamples();
     int position = 0;
+    const auto renderTo = [&] (int end)
+    {
+        if (current != nullptr && end > position)
+        {
+            player.render (*current, buffer, position, end - position);
+            engine.render (*current, buffer, position, end - position, padSettings);
+        }
+        position = juce::jmax (position, end);
+    };
+
     for (const auto metadata : midi)
     {
         const auto message = metadata.getMessage();
-        if (! message.isNoteOn())
+        const bool noteOn = message.isNoteOn();
+        if (! noteOn && ! message.isNoteOff())
             continue;
 
-        const int eventPosition = juce::jlimit (0, numSamples, metadata.samplePosition);
-        if (current != nullptr)
-        {
-            player.render (*current, buffer, position, eventPosition - position);
-            player.start (message.getFloatVelocity());
-            paused = false;
-            resumePosition = 0;
-        }
-        position = eventPosition;
-        ++hitCount;
-        ++midiNoteCount;
-    }
+        renderTo (juce::jlimit (0, numSamples, metadata.samplePosition));
+        if (noteOn)
+            ++midiNoteCount;
 
-    if (current != nullptr)
-        player.render (*current, buffer, position, numSamples - position);
+        const int pad = chopper::padForNote (message.getNoteNumber());
+        if (pad < 0)
+            continue;
+        if (noteOn)
+            triggerPad (pad, message.getFloatVelocity(), current);
+        else
+            engine.noteOff (pad, padSettings);
+    }
+    renderTo (numSamples);
+    activeVoices.store (engine.getNumActiveVoices());
 
     double playhead = -1.0;
     if (current != nullptr && player.isPlaying())
@@ -156,6 +184,64 @@ void ChopperAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         playhead = resumePosition / current->playbackSampleRate;
     playheadSeconds.store (playhead);
     playing.store (player.isPlaying());
+}
+
+void ChopperAudioProcessor::triggerPad (int pad, float velocity, const chopper::Sample* current) noexcept
+{
+    ++padHits[static_cast<size_t> (pad)];
+    ++hitCount;
+    if (current == nullptr)
+        return;
+
+    const double rate = current->playbackSampleRate;
+    const int length = current->playback.getNumSamples();
+    const auto first = static_cast<int> (std::llround (sliceStarts[static_cast<size_t> (pad)].load() * rate));
+    const auto end = static_cast<int> (std::llround (sliceEnds[static_cast<size_t> (pad)].load() * rate));
+    engine.noteOn (pad, velocity, juce::jlimit (0, length, first), juce::jlimit (0, length, end), padSettings);
+}
+
+chopper::Slice ChopperAudioProcessor::getSlice (int pad) const
+{
+    const auto index = static_cast<size_t> (pad);
+    return { sliceStarts[index].load(), sliceEnds[index].load() };
+}
+
+chopper::Slices ChopperAudioProcessor::getSlices() const
+{
+    chopper::Slices slices;
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+        slices[static_cast<size_t> (pad)] = getSlice (pad);
+    return slices;
+}
+
+void ChopperAudioProcessor::setSlice (int pad, chopper::Slice slice)
+{
+    const auto index = static_cast<size_t> (pad);
+    sliceStarts[index].store (slice.start);
+    sliceEnds[index].store (slice.end);
+}
+
+void ChopperAudioProcessor::setSlices (const chopper::Slices& slices)
+{
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+        setSlice (pad, slices[static_cast<size_t> (pad)]);
+}
+
+void ChopperAudioProcessor::startAudition (int pad)
+{
+    if (juce::isPositiveAndBelow (pad, chopper::numPads))
+        auditionStarts.fetch_or (1u << pad);
+}
+
+void ChopperAudioProcessor::stopAudition (int pad)
+{
+    if (juce::isPositiveAndBelow (pad, chopper::numPads))
+        auditionStops.fetch_or (1u << pad);
+}
+
+uint32_t ChopperAudioProcessor::getPadHitCount (int pad) const
+{
+    return padHits[static_cast<size_t> (pad)].load();
 }
 
 juce::AudioProcessorEditor* ChopperAudioProcessor::createEditor()
@@ -200,6 +286,7 @@ juce::Result ChopperAudioProcessor::loadFileForGeneration (const juce::File& fil
     }
 
     setSample (std::get<std::shared_ptr<const chopper::Sample>> (std::move (result)));
+    setSlices (chopper::defaultSlices (sample->lengthSeconds()));
     loadError.clear();
     triggerAsyncUpdate(); // tell the host, on the message thread, that the state changed
     return juce::Result::ok();
@@ -238,7 +325,21 @@ juce::String ChopperAudioProcessor::getLoadError() const
 void ChopperAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     juce::XmlElement xml (stateTag);
-    xml.setAttribute ("version", 1);
+    xml.setAttribute ("version", stateVersion);
+
+    if (auto parameters = state.copyState().createXml())
+        xml.addChildElement (parameters.release());
+
+    auto* slices = xml.createNewChildElement (slicesTag);
+    for (int pad = 0; pad < chopper::numPads; ++pad)
+    {
+        const auto slice = getSlice (pad);
+        auto* child = slices->createNewChildElement (sliceTag);
+        child->setAttribute ("pad", pad + 1);
+        // Full precision, so a slice comes back on exactly the same sample.
+        child->setAttribute ("start", juce::String (slice.start, 17));
+        child->setAttribute ("end", juce::String (slice.end, 17));
+    }
 
     if (const auto current = getSample())
     {
@@ -256,6 +357,12 @@ void ChopperAudioProcessor::setStateInformation (const void* data, int sizeInByt
     const auto xml = getXmlFromBinary (data, sizeInBytes);
     if (xml == nullptr || ! xml->hasTagName (stateTag))
         return;
+
+    // States from before the pads have no parameters: the pads start from their defaults.
+    if (const auto* parameters = xml->getChildByName (state.state.getType()))
+        state.replaceState (juce::ValueTree::fromXml (*parameters));
+    else
+        resetParametersToDefaults();
 
     // A state with no Sample is an empty instance. A Sample that won't decode leaves the current sample alone.
     std::shared_ptr<const chopper::Sample> restored;
@@ -281,11 +388,34 @@ void ChopperAudioProcessor::setStateInformation (const void* data, int sizeInByt
         restored = *made;
     }
 
+    // Slices saved with the sample, or even chops for states from before the pads.
+    auto slices = chopper::defaultSlices (restored != nullptr ? restored->lengthSeconds() : 0.0);
+    if (const auto* saved = xml->getChildByName (slicesTag))
+    {
+        slices = {};
+        for (const auto* child : saved->getChildWithTagNameIterator (sliceTag))
+        {
+            const int pad = child->getIntAttribute ("pad") - 1;
+            const double start = child->getDoubleAttribute ("start");
+            const double end = child->getDoubleAttribute ("end");
+            const bool valid = std::isfinite (start) && std::isfinite (end) && start >= 0.0 && end <= chopper::maxSampleSeconds;
+            if (juce::isPositiveAndBelow (pad, chopper::numPads) && valid)
+                slices[static_cast<size_t> (pad)] = { start, end };
+        }
+    }
+
     // Restoring replaces whatever a load still in flight would have set, and says nothing to the host.
     const juce::ScopedLock lock (sampleLock);
     ++stateGeneration;
     setSample (std::move (restored));
+    setSlices (slices);
     loadError.clear();
+}
+
+void ChopperAudioProcessor::resetParametersToDefaults()
+{
+    for (auto* parameter : getParameters())
+        parameter->setValueNotifyingHost (parameter->getDefaultValue());
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

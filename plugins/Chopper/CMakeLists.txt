@@ -33,8 +33,12 @@ target_sources(Chopper
         Source/PluginEditor.cpp
         Source/Sample.cpp
         Source/SamplePlayer.cpp
+        Source/Pads.cpp
+        Source/SliceEngine.cpp
         Source/ui/ChopperTheme.cpp
         Source/ui/SampleDisplay.cpp
+        Source/ui/PadGrid.cpp
+        Source/ui/PadSettingsPanel.cpp
 )
 
 target_include_directories(Chopper PRIVATE Source)

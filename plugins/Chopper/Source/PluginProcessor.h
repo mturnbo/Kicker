@@ -2,9 +2,11 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 
+#include "Pads.h"
 #include "Sample.h"
 #include "SampleHandoff.h"
 #include "SamplePlayer.h"
+#include "SliceEngine.h"
 
 class ChopperAudioProcessor : public juce::AudioProcessor,
                               private juce::AsyncUpdater
@@ -34,7 +36,8 @@ public:
     const juce::String getProgramName (int) override { return {}; }
     void changeProgramName (int, const juce::String&) override {}
 
-    // The sample's audio is saved in the state, so a Set reopens with it even if the file has gone.
+    // The state holds the pads' parameters, their slices and the sample's audio, so a Set reopens with the
+    // sample even if the file has gone.
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
 
@@ -52,18 +55,35 @@ public:
     // each new sample also does.
     void freeReplacedSamples();
 
-    // Transport for auditioning: Play resumes where Pause left off (or starts at the beginning), Rewind goes back
-    // to the start, playing on if it was playing. The end of the sample stops and goes back to the start.
-    // Until the pads arrive, every MIDI note also plays the whole sample from the start.
+    // The pads' slices, in seconds. Loading a file sets even 0.5 s chops; a restored state brings its own.
+    chopper::Slice getSlice (int pad) const;
+    chopper::Slices getSlices() const;
+    void setSlice (int pad, chopper::Slice);
+
+    // Plays a pad as a full-velocity note would, from the message thread: the grid's click to audition.
+    // A gate-mode pad plays until stopAudition.
+    void startAudition (int pad);
+    void stopAudition (int pad);
+    uint32_t getPadHitCount (int pad) const; // MIDI notes and auditions, for the grid's flash
+    int getNumActiveVoices() const { return activeVoices.load(); }
+
+    // The pad whose settings the editor shows. Kept here so it survives closing the editor; not saved.
+    int getSelectedPad() const { return selectedPad; }
+    void setSelectedPad (int pad) { selectedPad = juce::jlimit (0, chopper::numPads - 1, pad); }
+
+    // Transport for previewing the whole sample: Play resumes where Pause left off (or starts at the beginning),
+    // Rewind goes back to the start, playing on if it was playing. The end of the sample stops and goes back to
+    // the start. MIDI notes play the pads, not this.
     void requestPlay() { playRequested.store (true); }
     void requestPause() { pauseRequested.store (true); }
     void requestRewind() { rewindRequested.store (true); }
     bool isPlaying() const { return playing.load(); }
     double getPlayheadSeconds() const { return playheadSeconds.load(); } // playing or paused; negative when stopped
-    uint32_t getHitCount() const { return hitCount.load(); }           // MIDI notes and Play clicks
+    uint32_t getHitCount() const { return hitCount.load(); }           // pad hits and Play clicks
     uint32_t getMidiNoteCount() const { return midiNoteCount.load(); } // note-ons from the host only
 
     juce::AudioFormatManager formats;
+    juce::AudioProcessorValueTreeState state { *this, nullptr, "Parameters", chopper::createParameterLayout() };
 
     // Sends the pending "state changed" notification to the host now rather than on the message thread; for tests.
     void sendPendingHostNotification() { handleUpdateNowIfNeeded(); }
@@ -74,6 +94,9 @@ private:
     juce::Result loadFileForGeneration (const juce::File&, uint64_t generation, const std::function<bool()>& cancelled);
     void handleAsyncUpdate() override;
     void setSample (std::shared_ptr<const chopper::Sample>); // call with sampleLock held
+    void setSlices (const chopper::Slices&);
+    void triggerPad (int pad, float velocity, const chopper::Sample*) noexcept;
+    void resetParametersToDefaults();
     double currentPlaybackRate() const;
     void matchHostRate(); // call with sampleLock held
 
@@ -90,7 +113,18 @@ private:
     // The host's rate, from prepareToPlay, for the loader thread and state restores.
     std::atomic<double> hostRate { 44100.0 };
 
+    std::array<std::atomic<double>, chopper::numPads> sliceStarts {};
+    std::array<std::atomic<double>, chopper::numPads> sliceEnds {};
+    std::array<std::atomic<uint32_t>, chopper::numPads> padHits {};
+    std::atomic<uint32_t> auditionStarts { 0 }; // one bit per pad
+    std::atomic<uint32_t> auditionStops { 0 };
+    std::atomic<int> activeVoices { 0 };
+    int selectedPad = 0;
+
     // Audio thread.
+    chopper::PadParameterReader padReader { state };
+    std::array<chopper::PadSettings, chopper::numPads> padSettings;
+    chopper::SliceEngine engine;
     chopper::SamplePlayer player;
     const chopper::Sample* playingSample = nullptr;
     std::atomic<bool> playRequested { false };
