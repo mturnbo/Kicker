@@ -246,7 +246,7 @@ TEST_CASE ("Loading on the loader thread sets the sample")
     CHECK (processor.getSample()->fileName == "async.wav");
 }
 
-TEST_CASE ("Timeline: 0.1 s ticks and 0.5 s labels by default, adapted for short and long samples")
+TEST_CASE ("Timeline: 0.1 s ticks and 0.5 s labels by default, adapted for short samples, zoom and long samples")
 {
     const auto check = [] (double seconds, float width, double tick, double label)
     {
@@ -261,8 +261,58 @@ TEST_CASE ("Timeline: 0.1 s ticks and 0.5 s labels by default, adapted for short
     check (1.0, 846.0f, 0.1, 0.5);
     check (0.8, 846.0f, 0.05, 0.25);
     check (0.3, 846.0f, 0.02, 0.1);
-    check (0.05, 846.0f, 0.01, 0.05);
+    check (0.05, 846.0f, 0.005, 0.025);
+    check (0.01, 846.0f, 0.001, 0.005);       // zoomed in: ms ticks
+    check (64.0 / 44100.0, 846.0f, 0.0001, 0.0005); // fully zoomed in
     check (10.0, 300.0f, 0.5, 2.5); // a narrow display spreads the labels out
+}
+
+TEST_CASE ("The peak cache gives the same min and max as reading the audio, for any range")
+{
+    juce::Random random (5);
+    juce::AudioBuffer<float> audio (2, 44100 + 37); // not a whole number of blocks
+    for (int channel = 0; channel < 2; ++channel)
+        for (int i = 0; i < audio.getNumSamples(); ++i)
+            audio.setSample (channel, i, random.nextFloat() * 2.0f - 1.0f);
+    audio.setSample (1, 30000, 1.5f);  // a peak only in the second channel
+    audio.setSample (0, 44120, -1.25f); // and one in the last, short block
+
+    const chopper::PeakCache cache (audio);
+    const auto& levels = cache.getLevels();
+    REQUIRE (levels.size() == 5);
+    CHECK (levels[0].blockSize == 16);
+    CHECK (levels[4].blockSize == 4096);
+    CHECK (levels[0].lows.size() == static_cast<size_t> ((audio.getNumSamples() + 15) / 16));
+    CHECK (levels[4].highs.size() == 11);
+
+    const auto read = [&audio] (int start, int end)
+    {
+        float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
+        for (int channel = 0; channel < 2; ++channel)
+            for (int i = start; i < end; ++i)
+            {
+                low = juce::jmin (low, audio.getSample (channel, i));
+                high = juce::jmax (high, audio.getSample (channel, i));
+            }
+        return juce::Range<float> (low, high);
+    };
+
+    std::vector<std::pair<int, int>> ranges { { 0, audio.getNumSamples() }, { 29990, 30010 }, { 44000, audio.getNumSamples() },
+                                              { 5, 6 }, { 15, 17 }, { 4095, 8193 }, { 1000, 40000 } };
+    for (int i = 0; i < 200; ++i)
+    {
+        const int start = random.nextInt (audio.getNumSamples() - 1);
+        ranges.emplace_back (start, start + 1 + random.nextInt (audio.getNumSamples() - start - 1));
+    }
+    for (const auto& [start, end] : ranges)
+    {
+        CAPTURE (start, end);
+        const auto expected = read (start, end);
+        const auto found = cache.getRange (audio, start, end);
+        CHECK (juce::exactlyEqual (found.getStart(), expected.getStart()));
+        CHECK (juce::exactlyEqual (found.getEnd(), expected.getEnd()));
+    }
+    CHECK (cache.getRange (audio, 10, 10).isEmpty());
 }
 
 TEST_CASE ("Unsupported sample rates are refused before anything is allocated")

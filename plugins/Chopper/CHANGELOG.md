@@ -14,6 +14,14 @@ All notable changes to Chopper are documented here. The format follows [Keep a C
 - Per-pad sound, as automatable parameters named "Pad n …": Pitch (±24 st, changes speed) and Fine (±100 ct), Direction (forward or reverse), Mode (one-shot, or gate with Fade out as the release), Choke group (Off, A, B or C: a hit cuts the other pads in its group), Vel Sens, Volume, Pan, Fade in, Fade out, and a low- or high-pass filter with Cutoff and Res (MTU-84).
 - The PADS grid shows each pad's number, note, slice length and colour, with R and G for reversed and gate pads, and flashes on hits. Clicking a pad selects and plays it. The PITCH, PLAY, AMP and FILTER cards show the selected pad's settings, and its slice is highlighted on the waveform among the others' coloured regions (MTU-84).
 - The pads' settings and slices are saved with the sample. Sets saved before the pads open with default settings and even chops (MTU-84).
+- Beats (onsets) are found in a loaded sample, shown as thin lines on the waveform and counted in the header ("8 beats"). They're worked out again on load, not saved (MTU-85).
+- Chop by clicking: an empty pad gets a slice on its first click, from where the pad below it ends to the next beat (0.5 s when no beat follows), so clicking pads 1 to 8 in order chops a loop on its beats (MTU-85).
+- Drag the selected pad's slice on the waveform: its edges by their handles, or the whole slice by its middle. Slices are at least 5 ms long and stay inside the sample. A pad that's playing finishes its old slice; the next hit plays the new one (MTU-85).
+- Snap to beats chip in the header, on by default and saved with the Set: dragged edges snap to beats within 8 px. Hold Command to place them freely (MTU-85).
+- The header shows the selected pad, its note and slice, for example "PAD 6 · F1  1.25 s → 1.50 s  0.25 s", in the pad's colour (MTU-85).
+- Right-click a pad and choose Clear slice to empty it (MTU-85).
+- Zoom and scroll the waveform to fine-tune slices. Pinch, Command-scroll or the − / + / Fit buttons over the waveform zoom, from the whole sample down to 64 samples across, where the waveform is drawn sample by sample. A sideways swipe, Shift-scroll or the overview strip under the timeline (shown while zoomed in) scroll. Double-click the selected slice to frame it, or elsewhere to show the whole sample. Dragging a handle past the edge of the view scrolls it along. The timeline goes down to 0.1 ms ticks, and the header shows slice times to the millisecond while zoomed in. Snapping stays within 8 px on screen, so it reaches less far as you zoom in. The view isn't saved; a new sample shows whole (MTU-85).
 
 ### Changed
+- A newly loaded sample gives pad 1 a slice up to the first beat and leaves the other pads empty, instead of even 0.5 s chops on every pad. Sets saved with chops keep them (MTU-85).
 - MIDI notes now play the pads; notes outside C1 to D#2 are ignored. Before, any note played the whole sample (MTU-84).

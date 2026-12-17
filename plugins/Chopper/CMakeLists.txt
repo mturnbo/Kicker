@@ -32,6 +32,7 @@ target_sources(Chopper
         Source/PluginProcessor.cpp
         Source/PluginEditor.cpp
         Source/Sample.cpp
+        Source/Onsets.cpp
         Source/SamplePlayer.cpp
         Source/Pads.cpp
         Source/SliceEngine.cpp
@@ -48,6 +49,7 @@ target_link_libraries(Chopper
         ChopperBinaryData
         suite_ui
         juce::juce_audio_utils
+        juce::juce_dsp
 )
 
 if(SUITE_BUILD_TESTS)

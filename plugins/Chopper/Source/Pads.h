@@ -3,6 +3,8 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include <array>
+#include <optional>
+#include <vector>
 
 namespace chopper
 {
@@ -28,10 +30,34 @@ struct Slice
 
 using Slices = std::array<Slice, numPads>;
 
-// Even chops from the start: pad n plays [(n - 1) * 0.5 s, n * 0.5 s), cut at the end of the sample. Pads that
-// start past the end are empty.
-inline constexpr double defaultSliceSeconds = 0.5;
-Slices defaultSlices (double sampleLengthSeconds);
+inline constexpr double minSliceSeconds = 0.005;
+inline constexpr double fallbackSliceSeconds = 0.5; // a new slice's length when no beat follows its start
+
+// The slice an empty pad gets when it's first clicked: it starts where the nearest lower pad's slice ends
+// (pad 1, or a pad with no slices below it, starts at 0) and runs to the next onset, or 0.5 s when there's
+// none, cut at the end of the sample. Empty when there's no room left in the sample.
+Slice nextDefaultSlice (int pad, const Slices&, const std::vector<double>& onsets, double sampleLengthSeconds);
+// A newly loaded sample's slices: pad 1 by the rule above, the others empty.
+Slices firstSlices (const std::vector<double>& onsets, double sampleLengthSeconds);
+
+// What a drag on the waveform moves: one edge of a slice, or the whole slice.
+enum class SliceHandle
+{
+    start,
+    end,
+    body
+};
+
+// The slice after dragging a handle by delta seconds from where it was when the drag began. Edges stay in the
+// sample and at least minSliceSeconds apart; the body keeps its length. With snap targets, a moved edge (for the
+// body, whichever edge lands nearer one) jumps to the nearest target within snapRadius seconds.
+Slice dragSlice (Slice original, SliceHandle, double deltaSeconds, double sampleLengthSeconds,
+                 const std::vector<double>& snapTargets, double snapRadiusSeconds);
+
+// The nearest target within radius of a time, if any; on a tie, the earlier.
+std::optional<double> nearestTarget (double time, const std::vector<double>& targets, double radius);
+// The nearest target within radius of a time, or the time itself.
+double snapToNearest (double time, const std::vector<double>& targets, double radius);
 
 // One pad's sound, read from its host parameters.
 struct PadSettings

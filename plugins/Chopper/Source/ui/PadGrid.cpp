@@ -70,6 +70,23 @@ int PadGrid::padAt (juce::Point<int> point) const
 
 void PadGrid::mouseDown (const juce::MouseEvent& event)
 {
+    if (event.mods.isPopupMenu())
+    {
+        const int pad = padAt (event.getPosition());
+        if (pad < 0)
+            return;
+        if (onPadSelected)
+            onPadSelected (pad);
+        juce::PopupMenu menu;
+        menu.addItem ("Clear slice", ! pads[static_cast<size_t> (pad)].slice.isEmpty(), false, [this, pad]
+        {
+            if (onClearSlice)
+                onClearSlice (pad);
+        });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
+        return;
+    }
+
     pressed = padAt (event.getPosition());
     if (pressed >= 0 && onPadDown)
         onPadDown (pressed);

@@ -55,10 +55,26 @@ public:
     // each new sample also does.
     void freeReplacedSamples();
 
-    // The pads' slices, in seconds. Loading a file sets even 0.5 s chops; a restored state brings its own.
+    // The pads' slices, in seconds. Loading a file gives pad 1 a slice up to the first beat and leaves the others
+    // empty; a restored state brings its own. Any thread but the audio thread may set them.
+    // Not for the audio thread: these wait for a write in progress to finish.
     chopper::Slice getSlice (int pad) const;
     chopper::Slices getSlices() const;
     void setSlice (int pad, chopper::Slice);
+    // Gives an empty pad its default slice (see chopper::nextDefaultSlice). Returns false, changing nothing, if
+    // the pad has a slice already or there's no sample.
+    bool assignDefaultSlice (int pad);
+    // Sets a slice only if the given sample is still the loaded one, so an edit begun on a sample that has since
+    // been replaced (by a load or a restore) can't land on the new one. Returns whether it was set.
+    bool setSliceForSample (int pad, chopper::Slice, const chopper::Sample* editedSample);
+    void clearSlice (int pad);
+
+    // Whether slice handles snap to beats. Saved in the state; on by default.
+    bool getSnapToBeats() const { return snapToBeats.load(); }
+    void setSnapToBeats (bool);
+
+    // Tells the host the state has changed, so it offers to save the Set: after editing a slice, for example.
+    void notifyStateChanged() { triggerAsyncUpdate(); }
 
     // Plays a pad as a full-velocity note would, from the message thread: the grid's click to audition.
     // A gate-mode pad plays until stopAudition.
@@ -113,8 +129,19 @@ private:
     // The host's rate, from prepareToPlay, for the loader thread and state restores.
     std::atomic<double> hostRate { 44100.0 };
 
-    std::array<std::atomic<double>, chopper::numPads> sliceStarts {};
-    std::array<std::atomic<double>, chopper::numPads> sliceEnds {};
+    // Each pad's slice in a seqlock, so the audio thread reads a start and end that belong together without
+    // locking. Writers take sliceWriteLock, so there's only ever one.
+    struct SliceSlot
+    {
+        std::atomic<uint32_t> version { 0 }; // odd while being written
+        std::atomic<double> start { 0.0 };
+        std::atomic<double> end { 0.0 };
+    };
+    std::array<SliceSlot, chopper::numPads> sliceSlots;
+    // The audio thread's read: never blocks, and gives an empty slice if a write stays in progress.
+    chopper::Slice readSliceForPlayback (int pad) const noexcept;
+    juce::CriticalSection sliceWriteLock;
+    std::atomic<bool> snapToBeats { true };
     std::array<std::atomic<uint32_t>, chopper::numPads> padHits {};
     std::atomic<uint32_t> auditionStarts { 0 }; // one bit per pad
     std::atomic<uint32_t> auditionStops { 0 };

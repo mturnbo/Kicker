@@ -1,4 +1,5 @@
 #include "Sample.h"
+#include "Onsets.h"
 
 #include <array>
 #include <cmath>
@@ -83,8 +84,87 @@ std::variant<std::shared_ptr<const Sample>, juce::String> makeSample (const juce
     sample->originalSampleRate = originalSampleRate;
     sample->playbackSampleRate = playbackSampleRate;
     sample->playback = resample (original, originalSampleRate, playbackSampleRate);
+    sample->onsets = detectOnsets (original, originalSampleRate);
+    sample->peaks = PeakCache (original);
     sample->original = std::move (original);
     return std::shared_ptr<const Sample> (std::move (sample));
+}
+
+PeakCache::PeakCache (const juce::AudioBuffer<float>& audio)
+{
+    const int numSamples = audio.getNumSamples();
+    for (int level = 0; level < numLevels; ++level)
+    {
+        Level next;
+        next.blockSize = level == 0 ? firstBlockSize : levels.back().blockSize * blockSizeFactor;
+        const int numBlocks = (numSamples + next.blockSize - 1) / next.blockSize;
+        next.lows.resize (static_cast<size_t> (numBlocks));
+        next.highs.resize (static_cast<size_t> (numBlocks));
+        for (int block = 0; block < numBlocks; ++block)
+        {
+            const int start = block * next.blockSize;
+            const int end = juce::jmin (numSamples, start + next.blockSize);
+            // The first level reads the audio; each later one combines four blocks of the level before it.
+            float low = std::numeric_limits<float>::max();
+            float high = std::numeric_limits<float>::lowest();
+            accumulate (audio, level - 1, start, end, low, high);
+            next.lows[static_cast<size_t> (block)] = low;
+            next.highs[static_cast<size_t> (block)] = high;
+        }
+        levels.push_back (std::move (next));
+    }
+}
+
+juce::Range<float> PeakCache::getRange (const juce::AudioBuffer<float>& audio, int start, int end) const
+{
+    start = juce::jlimit (0, audio.getNumSamples(), start);
+    end = juce::jlimit (start, audio.getNumSamples(), end);
+    if (end == start)
+        return {};
+    int level = static_cast<int> (levels.size()) - 1;
+    while (level >= 0 && levels[static_cast<size_t> (level)].blockSize > end - start)
+        --level;
+    float low = std::numeric_limits<float>::max();
+    float high = std::numeric_limits<float>::lowest();
+    accumulate (audio, level, start, end, low, high);
+    return { low, high };
+}
+
+// Widens low and high to take in samples [start, end). Level -1 is the audio itself. Whole blocks come from the
+// level; the ends that don't fill one come from the level below.
+void PeakCache::accumulate (const juce::AudioBuffer<float>& audio, int level, int start, int end, float& low, float& high) const
+{
+    if (end <= start)
+        return;
+
+    if (level < 0)
+    {
+        for (int channel = 0; channel < audio.getNumChannels(); ++channel)
+        {
+            const auto range = juce::FloatVectorOperations::findMinAndMax (audio.getReadPointer (channel, start), end - start);
+            low = juce::jmin (low, range.getStart());
+            high = juce::jmax (high, range.getEnd());
+        }
+        return;
+    }
+
+    const auto& current = levels[static_cast<size_t> (level)];
+    const int firstBlock = (start + current.blockSize - 1) / current.blockSize;
+    // A block ending at the audio's end counts as whole, though it may be short.
+    const int lastBlock = end == audio.getNumSamples() ? static_cast<int> (current.lows.size()) : end / current.blockSize;
+    if (firstBlock >= lastBlock)
+    {
+        accumulate (audio, level - 1, start, end, low, high);
+        return;
+    }
+
+    for (int block = firstBlock; block < lastBlock; ++block)
+    {
+        low = juce::jmin (low, current.lows[static_cast<size_t> (block)]);
+        high = juce::jmax (high, current.highs[static_cast<size_t> (block)]);
+    }
+    accumulate (audio, level - 1, start, firstBlock * current.blockSize, low, high);
+    accumulate (audio, level - 1, juce::jmin (end, lastBlock * current.blockSize), end, low, high);
 }
 
 juce::AudioBuffer<float> resample (const juce::AudioBuffer<float>& source, double fromRate, double toRate)
