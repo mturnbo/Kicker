@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Pads.h"
+#include "Presets.h"
 #include "Sample.h"
 #include "SampleHandoff.h"
 #include "SamplePlayer.h"
@@ -98,6 +99,30 @@ public:
     uint32_t getHitCount() const { return hitCount.load(); }           // pad hits and Play clicks
     uint32_t getMidiNoteCount() const { return midiNoteCount.load(); } // note-ons from the host only
 
+    // User presets. A preset holds everything the state does: the sample's audio, the pads' settings and slices,
+    // and Snap to beats. The current preset's name is kept on the parameter tree, so a Set remembers it; an empty
+    // name is Init. Call these from the message thread.
+    chopper::PresetLibrary presets;
+    juce::String getPresetName() const;            // "" for Init
+    int getCurrentPresetIndex() const;             // in presets.getNames(); -1 for Init or a preset that has gone
+    // True when anything differs from the preset as it was loaded or saved (or the Set as it was opened).
+    bool isPresetModified() const;
+    juce::Result savePreset (const juce::String& name, bool overwrite);
+    juce::Result renameCurrentPreset (const juce::String& newName);
+    juce::Result deleteCurrentPreset(); // keeps the sound and the name, which then shows as modified
+    // Reads, checks and decodes the preset on the loader thread, then applies it on the message thread, so the
+    // audio thread is never held up. A file that is corrupt, too large or holds bad audio leaves everything as it
+    // was and sets the load error.
+    void loadPresetAsync (int index);
+    void nextPreset();
+    void previousPreset();
+    // Reads and applies a preset file on the calling (message) thread; what loadPresetAsync does, for tests.
+    juce::Result loadPresetFile (const juce::File&);
+    // No sample, empty pads at their default settings, Snap on: Init.
+    void initialise();
+    // The largest preset file Chopper reads: room for the largest sample's FLAC as base64, plus the rest.
+    static constexpr juce::int64 maxPresetBytes = static_cast<juce::int64> (chopper::maxFlacBytes) * 4 / 3 + (4 << 20);
+
     juce::AudioFormatManager formats;
     juce::AudioProcessorValueTreeState state { *this, nullptr, "Parameters", chopper::createParameterLayout() };
 
@@ -106,6 +131,41 @@ public:
 
 private:
     class LoadJob;
+    class PresetJob;
+
+    // A state or preset, read and checked, ready to apply.
+    struct DecodedState
+    {
+        bool snapToBeats = true;
+        std::unique_ptr<juce::XmlElement> parameters; // none for states from before the pads: defaults
+        std::shared_ptr<const chopper::Sample> sample;
+        chopper::Slices slices {};
+    };
+    std::unique_ptr<juce::XmlElement> createStateXml();
+    static std::variant<DecodedState, juce::String> decodeState (const juce::XmlElement&, double playbackRate);
+    static std::variant<DecodedState, juce::String> readPresetFile (const juce::File&, double playbackRate);
+    void applyState (DecodedState); // message thread; replaces the sample, so drops loads in flight
+
+    // What isPresetModified compares against.
+    struct PresetBaseline
+    {
+        std::vector<float> parameters; // normalised, in getParameters() order
+        chopper::Slices slices {};
+        const chopper::Sample* sample = nullptr;
+        bool snapToBeats = true;
+    };
+    PresetBaseline captureBaseline() const;
+    void setPresetName (const juce::String&);
+    PresetBaseline presetBaseline;
+
+    // A preset decoded on the loader thread, waiting for handleAsyncUpdate to apply it. Guarded by sampleLock.
+    struct PendingPreset
+    {
+        DecodedState decoded;
+        juce::String name;
+        uint64_t generation = 0;
+    };
+    std::unique_ptr<PendingPreset> pendingPreset;
 
     juce::Result loadFileForGeneration (const juce::File&, uint64_t generation, const std::function<bool()>& cancelled);
     void handleAsyncUpdate() override;

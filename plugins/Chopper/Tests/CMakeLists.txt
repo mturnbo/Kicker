@@ -7,6 +7,7 @@ add_executable(ChopperTests
     PadTests.cpp
     OnsetTests.cpp
     SliceTests.cpp
+    PresetTests.cpp
     EditorTests.cpp
     VersionTests.cpp
 )

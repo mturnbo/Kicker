@@ -21,11 +21,11 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
     setLookAndFeel (&lookAndFeel);
     setWantsKeyboardFocus (false);
 
-    // Presets come later; Chopper has no factory presets, so the pill shows the current sound as Init.
+    // Chopper has only user presets; with none loaded the pill shows Init.
     auto& pill = header.getPresetPill();
-    pill.setPreset ("Init", false, false);
-    pill.getPreviousButton().setVisible (false);
-    pill.getNextButton().setVisible (false);
+    pill.onPrevious = [this] { chopperProcessor.previousPreset(); };
+    pill.onNext = [this] { chopperProcessor.nextPreset(); };
+    pill.onNameClicked = [this] { showPresetMenu(); };
     addAndMakeVisible (header);
 
     display.getLoadButton().onClick = [this] { chooseFile(); };
@@ -76,6 +76,216 @@ ChopperAudioProcessorEditor::ChopperAudioProcessorEditor (ChopperAudioProcessor&
 ChopperAudioProcessorEditor::~ChopperAudioProcessorEditor()
 {
     setLookAndFeel (nullptr);
+}
+
+void ChopperAudioProcessorEditor::syncPresetPill()
+{
+    const auto name = chopperProcessor.getPresetName();
+    header.getPresetPill().setPreset (name.isEmpty() ? juce::String (chopper::PresetLibrary::initName) : name,
+                                      chopperProcessor.isPresetModified(), false);
+}
+
+void ChopperAudioProcessorEditor::showPresetMenu()
+{
+    buildPresetMenu().showMenuAsync (juce::PopupMenu::Options().withTargetComponent (header.getPresetPill()),
+                                     [safeThis = juce::Component::SafePointer (this)] (int result)
+                                     {
+                                         if (safeThis != nullptr)
+                                             safeThis->handlePresetMenuResult (result);
+                                     });
+}
+
+juce::PopupMenu ChopperAudioProcessorEditor::buildPresetMenu()
+{
+    auto& presets = chopperProcessor.presets;
+    presets.rescan(); // pick up files added or removed in the Finder
+
+    const auto& names = presets.getNames();
+    const int current = chopperProcessor.getCurrentPresetIndex();
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("User presets");
+    if (names.isEmpty())
+        menu.addItem (-1, "No presets yet", false);
+    for (int i = 0; i < names.size(); ++i)
+        menu.addItem (i + 1, names[i], true, i == current);
+
+    const bool presetLoaded = current >= 0;
+    menu.addSeparator();
+    menu.addItem (saveItem, "Save", presetLoaded);
+    menu.addItem (saveAsItem, juce::String::fromUTF8 ("Save As\xe2\x80\xa6"));
+    menu.addItem (renameItem, juce::String::fromUTF8 ("Rename\xe2\x80\xa6"), presetLoaded);
+    menu.addItem (deleteItem, juce::String::fromUTF8 ("Delete\xe2\x80\xa6"), presetLoaded);
+    menu.addSeparator();
+    menu.addItem (initItem, "Init");
+    menu.addItem (revealItem, "Reveal Presets in Finder");
+    return menu;
+}
+
+void ChopperAudioProcessorEditor::handlePresetMenuResult (int result)
+{
+    if (result == saveItem)
+    {
+        if (const auto saved = chopperProcessor.savePreset (chopperProcessor.getPresetName(), true); saved.failed())
+            showError ("Save Preset", saved.getErrorMessage());
+    }
+    else if (result == saveAsItem)
+    {
+        beginSaveAs();
+    }
+    else if (result == renameItem)
+    {
+        beginRename();
+    }
+    else if (result == deleteItem)
+    {
+        beginDelete();
+    }
+    else if (result == initItem)
+    {
+        chopperProcessor.initialise();
+    }
+    else if (result == revealItem)
+    {
+        const auto folder = chopperProcessor.presets.getDirectory();
+        if (folder.createDirectory().wasOk())
+            folder.revealToUser();
+    }
+    else if (result >= 1 && result <= chopperProcessor.presets.size())
+    {
+        chopperProcessor.loadPresetAsync (result - 1);
+    }
+    syncWithProcessor();
+}
+
+void ChopperAudioProcessorEditor::showDialog (std::unique_ptr<juce::AlertWindow> dialog, std::function<void (int)> onResult)
+{
+    if (activeDialog != nullptr)
+        activeDialog->exitModalState (0);
+
+    // Shown inside the editor rather than as a separate window, so it stays with the plug-in in the host.
+    addAndMakeVisible (*dialog);
+    dialog->setCentrePosition (getLocalBounds().getCentre());
+    activeDialog = dialog.get();
+    dialog.release()->enterModalState (true, juce::ModalCallbackFunction::create (std::move (onResult)), true);
+}
+
+void ChopperAudioProcessorEditor::showError (const juce::String& title, const juce::String& message)
+{
+    auto dialog = std::make_unique<juce::AlertWindow> (title, message, juce::MessageBoxIconType::WarningIcon, this);
+    dialog->addButton ("OK", 0, juce::KeyPress (juce::KeyPress::returnKey));
+    showDialog (std::move (dialog), [] (int) {});
+}
+
+void ChopperAudioProcessorEditor::beginSaveAs (const juce::String& proposedName, const juce::String& error)
+{
+    juce::String name = proposedName;
+    if (name.isEmpty())
+        name = chopperProcessor.getPresetName();
+
+    auto dialog = std::make_unique<juce::AlertWindow> ("Save Preset",
+                                                       error.isNotEmpty() ? error
+                                                                          : "Save the sample, its slices and the pads' settings as a preset.",
+                                                       juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor ("name", name, "Name");
+    dialog->addButton ("Save", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto* window = dialog.get();
+    showDialog (std::move (dialog), [safeThis = juce::Component::SafePointer (this), window] (int result)
+    {
+        if (safeThis != nullptr && result == 1)
+            safeThis->finishSaveAs (window->getTextEditorContents ("name"));
+    });
+}
+
+void ChopperAudioProcessorEditor::finishSaveAs (const juce::String& proposedName)
+{
+    auto& presets = chopperProcessor.presets;
+    juce::String name;
+    if (const auto valid = chopper::PresetLibrary::validateName (proposedName, name); valid.failed())
+    {
+        beginSaveAs (proposedName, valid.getErrorMessage());
+        return;
+    }
+
+    presets.rescan();
+    if (const int existing = presets.indexOf (name); existing >= 0)
+    {
+        // Name the existing preset as it is spelled on disk, which may differ in case from what was typed.
+        auto dialog = std::make_unique<juce::AlertWindow> ("Replace Preset",
+                                                           "A preset called \"" + presets.getNames()[existing]
+                                                               + "\" already exists. Replace it?",
+                                                           juce::MessageBoxIconType::NoIcon, this);
+        dialog->addButton ("Replace", 1, juce::KeyPress (juce::KeyPress::returnKey));
+        dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+        showDialog (std::move (dialog), [safeThis = juce::Component::SafePointer (this), name] (int result)
+        {
+            if (safeThis != nullptr && result == 1)
+                safeThis->finishOverwrite (name);
+        });
+        return;
+    }
+
+    if (const auto saved = chopperProcessor.savePreset (name, false); saved.failed())
+        beginSaveAs (name, saved.getErrorMessage());
+    syncPresetPill();
+}
+
+void ChopperAudioProcessorEditor::finishOverwrite (const juce::String& name)
+{
+    if (const auto saved = chopperProcessor.savePreset (name, true); saved.failed())
+        beginSaveAs (name, saved.getErrorMessage());
+    syncPresetPill();
+}
+
+void ChopperAudioProcessorEditor::beginRename (const juce::String& proposedName, const juce::String& error)
+{
+    if (chopperProcessor.getCurrentPresetIndex() < 0)
+        return;
+
+    const auto current = chopperProcessor.getPresetName();
+    auto dialog = std::make_unique<juce::AlertWindow> ("Rename Preset", error.isNotEmpty() ? error : "Rename \"" + current + "\".",
+                                                       juce::MessageBoxIconType::NoIcon, this);
+    dialog->addTextEditor ("name", proposedName.isNotEmpty() ? proposedName : current, "Name");
+    dialog->addButton ("Rename", 1, juce::KeyPress (juce::KeyPress::returnKey));
+    dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    auto* window = dialog.get();
+    showDialog (std::move (dialog), [safeThis = juce::Component::SafePointer (this), window] (int result)
+    {
+        if (safeThis != nullptr && result == 1)
+            safeThis->finishRename (window->getTextEditorContents ("name"));
+    });
+}
+
+void ChopperAudioProcessorEditor::finishRename (const juce::String& name)
+{
+    if (const auto renamed = chopperProcessor.renameCurrentPreset (name); renamed.failed())
+        beginRename (name, renamed.getErrorMessage());
+    syncPresetPill();
+}
+
+void ChopperAudioProcessorEditor::beginDelete()
+{
+    if (chopperProcessor.getCurrentPresetIndex() < 0)
+        return;
+
+    auto dialog = std::make_unique<juce::AlertWindow> ("Delete Preset",
+                                                       "Delete the preset \"" + chopperProcessor.getPresetName()
+                                                           + "\"? Its file will be removed. The current sound stays as it is.",
+                                                       juce::MessageBoxIconType::NoIcon, this);
+    dialog->addButton ("Delete", 1);
+    dialog->addButton ("Cancel", 0, juce::KeyPress (juce::KeyPress::escapeKey));
+    showDialog (std::move (dialog), [safeThis = juce::Component::SafePointer (this)] (int result)
+    {
+        if (safeThis != nullptr && result == 1)
+            safeThis->finishDelete();
+    });
+}
+
+void ChopperAudioProcessorEditor::finishDelete()
+{
+    if (const auto removed = chopperProcessor.deleteCurrentPreset(); removed.failed())
+        showError ("Delete Preset", removed.getErrorMessage());
+    syncPresetPill();
 }
 
 juce::Rectangle<int> ChopperAudioProcessorEditor::getDisplayBounds() const
@@ -151,6 +361,7 @@ void ChopperAudioProcessorEditor::timerCallback()
 
 void ChopperAudioProcessorEditor::syncWithProcessor()
 {
+    syncPresetPill();
     display.setSample (chopperProcessor.getSample());
     display.setError (chopperProcessor.getLoadError());
     display.setLoading (chopperProcessor.isLoading());
