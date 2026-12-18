@@ -84,7 +84,7 @@ jobs:
       # Every plug-in in the suite: name, AU type, AU subtype.
       - name: Validate VST3s with pluginval (strictness 5)
         run: |
-          for plugin in Kicker Chopper; do
+          for plugin in Kicker Chopper Rumbler; do
             pluginval/pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 \
               --validate-in-process \
@@ -95,7 +95,7 @@ jobs:
       - name: Install AUs for auval
         run: |
           mkdir -p ~/Library/Audio/Plug-Ins/Components
-          for plugin in Kicker Chopper; do
+          for plugin in Kicker Chopper Rumbler; do
             cp -R "build/plugins/$plugin/${plugin}_artefacts/Release/AU/$plugin.component" ~/Library/Audio/Plug-Ins/Components/
           done
           killall -9 AudioComponentRegistrar || true
@@ -104,10 +104,11 @@ jobs:
         run: |
           auval -v aumu Kckr Mtrn
           auval -v aumu Chop Mtrn
+          auval -v aumu Rmbl Mtrn
 
       - name: Validate AUs with pluginval (strictness 5)
         run: |
-          for plugin in Kicker Chopper; do
+          for plugin in Kicker Chopper Rumbler; do
             pluginval/pluginval.app/Contents/MacOS/pluginval \
               --strictness-level 5 \
               --validate-in-process \
@@ -117,7 +118,7 @@ jobs:
 
       - name: Zip plug-ins
         run: |
-          for plugin in Kicker Chopper; do
+          for plugin in Kicker Chopper Rumbler; do
             ditto -c -k --keepParent "build/plugins/$plugin/${plugin}_artefacts/Release/VST3/$plugin.vst3" "$plugin.vst3.zip"
             ditto -c -k --keepParent "build/plugins/$plugin/${plugin}_artefacts/Release/AU/$plugin.component" "$plugin.component.zip"
           done
@@ -148,6 +149,20 @@ jobs:
         with:
           name: Chopper-au-${{ github.sha }}
           path: Chopper.component.zip
+          retention-days: 7
+
+      - name: Upload Rumbler VST3
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rumbler-vst3-${{ github.sha }}
+          path: Rumbler.vst3.zip
+          retention-days: 7
+
+      - name: Upload Rumbler AU
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rumbler-au-${{ github.sha }}
+          path: Rumbler.component.zip
           retention-days: 7
 
       - name: Upload pluginval logs

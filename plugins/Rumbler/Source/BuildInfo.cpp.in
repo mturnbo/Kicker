@@ -1,0 +1,6 @@
+#include "BuildInfo.h"
+
+namespace rumbler
+{
+const char* const gitCommit = "@SUITE_GIT_COMMIT@";
+}

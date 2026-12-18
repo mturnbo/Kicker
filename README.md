@@ -8,6 +8,7 @@ Neon Spectrum is a suite of instruments and effects (VST3 and Audio Unit) for ma
 | --- | --- | --- |
 | [Kicker](plugins/Kicker) | Kick drum synthesizer | 0.10.0 |
 | [Chopper](plugins/Chopper) | Sample chopper | 0.1.0 |
+| [Rumbler](plugins/Rumbler) | Mono bass synth with Squelch, Body and Sub layers | 0.1.0 (in progress) |
 
 ## Layout
 
