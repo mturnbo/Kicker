@@ -53,7 +53,7 @@ TEST_CASE ("With every layer muted the output is exactly silent")
     CHECK (testing::allZero (testing::render (engine, 500.0)));
 }
 
-TEST_CASE ("Muting while a note plays fades out within the smoothing time, then is exactly silent")
+TEST_CASE ("Muting while a note plays fades out within the smoothing time and the Drive Tone's ring, then is exactly silent")
 {
     RumblerEngine engine;
     RumblerParams p;
@@ -63,7 +63,8 @@ TEST_CASE ("Muting while a note plays fades out within the smoothing time, then 
 
     p.squelch.mute = p.body.mute = p.sub.mute = true;
     engine.setParams (p);
-    const auto fade = testing::render (engine, 20.0);
+    // 20 ms of mixer smoothing, then the Drive Tone filter rings down for a few ms more.
+    const auto fade = testing::render (engine, 40.0);
     CHECK (testing::allClean (fade));
     CHECK (testing::allZero (testing::render (engine, 200.0)));
 }

@@ -88,6 +88,11 @@ StateVariableFilter::Outputs StateVariableFilter::process (float input)
     const float v2 = ic2 + a2 * ic1 + a3 * v3;
     ic1 = 2.0f * v1 - ic1;
     ic2 = 2.0f * v2 - ic2;
+    // Let a silent filter settle to exact zero rather than decay into denormals.
+    if (std::abs (ic1) < 1.0e-15f)
+        ic1 = 0.0f;
+    if (std::abs (ic2) < 1.0e-15f)
+        ic2 = 0.0f;
     return { v2, v1, input - k * v1 - v2 };
 }
 

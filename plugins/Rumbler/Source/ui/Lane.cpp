@@ -6,6 +6,7 @@ namespace
 {
 constexpr int titleTop = 12;
 constexpr int titleHeight = 20;
+constexpr int titleGap = 8;
 }
 
 Lane::Lane (int laneNumber, const juce::String& laneTitle, const juce::String& laneDescription, juce::Colour accentColour)
@@ -14,17 +15,16 @@ Lane::Lane (int laneNumber, const juce::String& laneTitle, const juce::String& l
     setTitle (laneTitle);
 }
 
-void Lane::addControl (juce::Component& control, int column, int row, int span, int height)
+void Lane::addControl (juce::Component& control, int column, int row, int span, int height, int rightInset)
 {
-    placements.push_back ({ &control, column, row, span, height });
+    placements.push_back ({ &control, column, row, span, height, rightInset });
     addAndMakeVisible (control);
     resized();
 }
 
-void Lane::setTitleControl (juce::Component& control, int width)
+void Lane::addTitleControl (juce::Component& control, int width)
 {
-    titleControl = &control;
-    titleControlWidth = width;
+    titleControls.push_back ({ &control, width });
     addAndMakeVisible (control);
     resized();
 }
@@ -37,19 +37,23 @@ int Lane::heightFor (int numRows)
 void Lane::resized()
 {
     const int left = suite::sizes::cardPadding;
-    const float columnWidth = static_cast<float> (getWidth() - 2 * left) / columns;
+    const float columnWidth = static_cast<float> (getWidth() - left - gridRightPadding) / columns;
 
     for (const auto& p : placements)
     {
         const int x = left + juce::roundToInt (p.column * columnWidth);
-        const int right = left + juce::roundToInt ((p.column + p.span) * columnWidth) - suite::sizes::cardPadding;
+        const int right = left + juce::roundToInt ((p.column + p.span) * columnWidth) - p.rightInset;
         const int rowTop = firstRow + p.row * suite::sizes::rowPitch;
         const int y = rowTop + (suite::sizes::knobDiameter - p.height) / 2;
         p.control->setBounds (x, y, right - x, p.height);
     }
 
-    if (titleControl != nullptr)
-        titleControl->setBounds (getWidth() - suite::sizes::cardPadding - titleControlWidth, titleTop, titleControlWidth, titleHeight);
+    int right = getWidth() - suite::sizes::cardPadding;
+    for (const auto& t : titleControls)
+    {
+        t.control->setBounds (right - t.width, titleTop, t.width, titleHeight);
+        right -= t.width + titleGap;
+    }
 }
 
 void Lane::paint (juce::Graphics& g)

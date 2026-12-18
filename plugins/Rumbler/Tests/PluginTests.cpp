@@ -30,7 +30,7 @@ TEST_CASE ("Every spec control is a host parameter with a unique ID")
 {
     RumblerAudioProcessor processor;
     const auto ids = parameterIds (processor);
-    CHECK (ids.size() == 46);
+    CHECK (ids.size() == 58);
     CHECK (std::set<juce::String> (ids.begin(), ids.end()).size() == ids.size());
 }
 
@@ -148,23 +148,53 @@ TEST_CASE ("Editor builds at 910 x 806 with exactly one control for every parame
     CHECK (editor->getWidth() == 910);
     CHECK (editor->getHeight() == 806);
 
+    // The main screen and the two settings panels hold one control per parameter between them.
     std::multiset<juce::String> controlIds;
     for (const auto& knob : editor->getKnobs())
         controlIds.insert (knob->getParameterId());
     for (const auto& segments : editor->getSegments())
         controlIds.insert (segments->getParameterId());
+    for (const auto& envelope : editor->getEnvelopes())
+        for (int i = 0; i < 4; ++i)
+            controlIds.insert (envelope->getParameterId (i));
+    for (const auto& level : editor->getLevels())
+        controlIds.insert (level->getParameterId());
     CHECK (editor->getMuteButtons().size() == 3);
     for (const auto* id : { rumbler::paramIds::sqMute, rumbler::paramIds::bdMute, rumbler::paramIds::subMute })
         controlIds.insert (id);
+    for (const auto& panel : { editor->createMorePanel(), editor->createVoicePanel() })
+    {
+        for (auto* child : panel->getChildren())
+        {
+            if (auto* knob = dynamic_cast<suite::KnobRow*> (child))
+                controlIds.insert (knob->getParameterId());
+            else if (auto* segments = dynamic_cast<suite::SegmentedControl*> (child))
+                controlIds.insert (segments->getParameterId());
+            CHECK (panel->getLocalBounds().contains (child->getBounds()));
+        }
+    }
 
     CHECK (controlIds == parameterIds (processor));
 
-    // Every lane fits inside the window, and controls stay inside their lane.
+    // Lanes and cards fit inside the window, and controls stay inside them.
+    std::vector<juce::Component*> sections;
     for (const auto& lane : editor->getLanes())
+        sections.push_back (lane.get());
+    for (const auto& card : editor->getCards())
+        sections.push_back (card.get());
+    CHECK (sections.size() == 5);
+    for (auto* section : sections)
     {
-        CHECK (editor->getLocalBounds().contains (lane->getBounds()));
-        for (auto* child : lane->getChildren())
-            CHECK (lane->getLocalBounds().contains (child->getBounds()));
+        CHECK (editor->getLocalBounds().contains (section->getBounds()));
+        for (auto* child : section->getChildren())
+            CHECK (section->getLocalBounds().contains (child->getBounds()));
+    }
+    // Nothing on the main screen overlaps: lanes, cards and the display are apart.
+    for (size_t i = 0; i < sections.size(); ++i)
+    {
+        CHECK_FALSE (sections[i]->getBounds().intersects (editor->getDisplay().getBounds()));
+        for (size_t j = i + 1; j < sections.size(); ++j)
+            CHECK_FALSE (sections[i]->getBounds().intersects (sections[j]->getBounds()));
     }
 
     editor.reset();
@@ -190,7 +220,20 @@ TEST_CASE ("Write editor snapshot", "[.snapshot]")
 {
     juce::ScopedJuceInitialiser_GUI gui;
     RumblerAudioProcessor processor;
+    // Hold an accented note so the scope, spectrum and activity box have something to show.
+    processor.prepareToPlay (48000.0, 512);
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 45, static_cast<juce::uint8> (120)), 0);
+    for (int block = 0; block < 12; ++block)
+    {
+        processor.processBlock (buffer, midi);
+        midi.clear();
+    }
     std::unique_ptr<juce::AudioProcessorEditor> editor (processor.createEditor());
+    auto& rumblerEditor = dynamic_cast<RumblerAudioProcessorEditor&> (*editor);
+    rumblerEditor.getDisplay().refresh();
+    rumblerEditor.getActivityBox().refresh();
     const auto image = editor->createComponentSnapshot (editor->getLocalBounds(), true, 2.0f);
 
     const auto path = juce::SystemStats::getEnvironmentVariable ("RUMBLER_SNAPSHOT", "/tmp/rumbler_ui.png");
@@ -250,4 +293,150 @@ TEST_CASE ("CC 120 All Sound Off stops at once; CC 123 All Notes Off releases")
 
     CHECK (juce::exactlyEqual (afterMessage (juce::MidiMessage::allSoundOff (1)), 0.0f));
     CHECK (afterMessage (juce::MidiMessage::allNotesOff (1)) > 0.01f);
+}
+
+TEST_CASE ("The processor shows what it plays: note, accent, slide, scope and spectrum")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    RumblerAudioProcessor processor;
+    processor.prepareToPlay (48000.0, 512);
+    std::unique_ptr<RumblerAudioProcessorEditor> editor (dynamic_cast<RumblerAudioProcessorEditor*> (processor.createEditor()));
+
+    editor->getDisplay().refresh();
+    CHECK (editor->getDisplay().isSilent());
+    CHECK (processor.getActivity().note == -1);
+
+    juce::AudioBuffer<float> buffer (2, 512);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 45, static_cast<juce::uint8> (120)), 0);
+    for (int block = 0; block < 8; ++block)
+    {
+        processor.processBlock (buffer, midi);
+        midi.clear();
+    }
+
+    auto activity = processor.getActivity();
+    CHECK (activity.note == 45);
+    CHECK (activity.sounding);
+    CHECK (activity.accent);
+    CHECK_FALSE (activity.slide);
+
+    auto& box = editor->getActivityBox();
+    box.refresh();
+    CHECK (box.getNoteText() == "A2");
+    CHECK (box.isAccentLit());
+    CHECK_FALSE (box.isSlideLit());
+
+    // A second, overlapping note slides.
+    midi.addEvent (juce::MidiMessage::noteOn (1, 48, static_cast<juce::uint8> (80)), 0);
+    processor.processBlock (buffer, midi);
+    midi.clear();
+    activity = processor.getActivity();
+    CHECK (activity.note == 48);
+    CHECK (activity.slide);
+    CHECK_FALSE (activity.accent);
+
+    std::vector<float> scope (2048);
+    for (int channel = 0; channel < 4; ++channel)
+    {
+        processor.copyScope (channel, scope.data(), static_cast<int> (scope.size()));
+        float peak = 0.0f;
+        for (const float x : scope)
+            peak = std::max (peak, std::abs (x));
+        CHECK (peak > 0.001f);
+    }
+    // The newest scope samples are the last ones the processor wrote.
+    processor.copyScope (0, scope.data(), 1);
+    CHECK (juce::exactlyEqual (scope[0], buffer.getSample (0, 511)));
+
+    editor->getDisplay().refresh();
+    CHECK_FALSE (editor->getDisplay().isSilent());
+    const auto& bars = editor->getDisplay().getBars();
+    CHECK (*std::max_element (bars.begin(), bars.end()) > 0.5f);
+}
+
+TEST_CASE ("CC 1 reaches the mod wheel and the host tempo reaches the synced LFO")
+{
+    // Mod wheel to LFO depth with depth at 0: the wheel alone makes the Body cutoff wobble.
+    const auto wobble = [] (int wheel)
+    {
+        RumblerAudioProcessor processor;
+        const auto set = [&processor] (const char* id, float plain)
+        {
+            auto* parameter = processor.state.getParameter (id);
+            parameter->setValueNotifyingHost (parameter->convertTo0to1 (plain));
+        };
+        set (rumbler::paramIds::sqMute, 1.0f);
+        set (rumbler::paramIds::subMute, 1.0f);
+        set (rumbler::paramIds::driveAmount, 0.0f);
+        set (rumbler::paramIds::bdCutoff, 400.0f);
+        set (rumbler::paramIds::bdEnvAmount, 0.0f);
+        set (rumbler::paramIds::bdAmpSustain, 100.0f);
+        set (rumbler::paramIds::bdOscMix, 0.0f);
+        set (rumbler::paramIds::lfoWave, 3.0f); // square
+        set (rumbler::paramIds::lfoRate, 2.0f);
+        set (rumbler::paramIds::lfoDepth, 0.0f);
+        processor.prepareToPlay (48000.0, 512);
+
+        juce::AudioBuffer<float> buffer (2, 512);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::controllerEvent (1, 1, wheel), 0);
+        midi.addEvent (juce::MidiMessage::noteOn (1, 45, static_cast<juce::uint8> (100)), 1);
+        // RMS over each quarter second (one half of the 2 Hz square), after the first 50 ms.
+        std::vector<float> output;
+        for (int block = 0; block < 100; ++block)
+        {
+            processor.processBlock (buffer, midi);
+            midi.clear();
+            output.insert (output.end(), buffer.getReadPointer (0), buffer.getReadPointer (0) + 512);
+        }
+        std::vector<float> quarterRms;
+        for (int quarter = 0; quarter < 4; ++quarter)
+        {
+            const auto start = output.begin() + 2400 + quarter * 12000;
+            double sum = 0.0;
+            for (auto it = start; it != start + 12000; ++it)
+                sum += static_cast<double> (*it) * *it;
+            quarterRms.push_back (static_cast<float> (std::sqrt (sum / 12000.0)));
+        }
+        return *std::max_element (quarterRms.begin(), quarterRms.end()) / *std::min_element (quarterRms.begin(), quarterRms.end());
+    };
+    CHECK (wobble (127) > 1.3f);
+    CHECK (wobble (0) < 1.1f);
+
+    // The synced rate follows the play head's tempo.
+    struct FixedTempo : juce::AudioPlayHead
+    {
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo info;
+            info.setBpm (60.0);
+            return info;
+        }
+    };
+    FixedTempo playHead;
+    RumblerAudioProcessor processor;
+    processor.setPlayHead (&playHead);
+    auto* sync = processor.state.getParameter (rumbler::paramIds::lfoSync);
+    sync->setValueNotifyingHost (1.0f);
+    auto* division = processor.state.getParameter (rumbler::paramIds::lfoDivision);
+    division->setValueNotifyingHost (division->convertTo0to1 (3.0f)); // 1/4: one cycle a second at 60 BPM
+    processor.prepareToPlay (48000.0, 480);
+    juce::AudioBuffer<float> buffer (2, 480);
+    juce::MidiBuffer midi;
+    processor.processBlock (buffer, midi);
+    CHECK_THAT (processor.getEngine().getLfo().getRateHz(), Catch::Matchers::WithinRel (1.0, 1e-6));
+}
+
+TEST_CASE ("LFO Sync swaps the rate knob between Hz and divisions")
+{
+    juce::ScopedJuceInitialiser_GUI gui;
+    RumblerAudioProcessor processor;
+    std::unique_ptr<RumblerAudioProcessorEditor> editor (dynamic_cast<RumblerAudioProcessorEditor*> (processor.createEditor()));
+    CHECK (editor->getLfoRateKnob().isVisible());
+    CHECK_FALSE (editor->getLfoDivisionKnob().isVisible());
+    processor.state.getParameter (rumbler::paramIds::lfoSync)->setValueNotifyingHost (1.0f);
+    CHECK_FALSE (editor->getLfoRateKnob().isVisible());
+    CHECK (editor->getLfoDivisionKnob().isVisible());
+    CHECK (editor->getLfoDivisionKnob().getValueLabel().getText() == "1/8");
 }

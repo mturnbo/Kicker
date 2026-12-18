@@ -1,5 +1,7 @@
 #include "PluginParameters.h"
 
+#include "dsp/Lfo.h"
+
 namespace rumbler
 {
 namespace
@@ -67,6 +69,8 @@ float textToLevel (const juce::String& text)
     return text.containsIgnoreCase ("inf") ? minLevelDb : text.getFloatValue();
 }
 
+juce::String lfoHzToText (float hz, int) { return juce::String (hz, hz < 1.0f ? 2 : 1) + " Hz"; }
+
 juce::String dbToText (float db, int) { return juce::String (db, 1) + " dB"; }
 juce::String integerToText (float value, int) { return juce::String (juce::roundToInt (value)); }
 juce::String bendToText (float st, int) { return juce::String::fromUTF8 ("\xc2\xb1") + juce::String (juce::roundToInt (st)) + " st"; }
@@ -130,6 +134,11 @@ int choiceIndex (const std::atomic<float>* value, int numChoices)
 }
 }
 
+juce::StringArray lfoDivisionNames()
+{
+    return { "1/32", "1/16", "1/8", "1/4", "1/2", "1 bar", "2 bars", "4 bars" };
+}
+
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
 {
     namespace ids = paramIds;
@@ -182,6 +191,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout()
     layout.add (makeFloat (ids::bendRange, "Bend Range", { 1.0f, 12.0f, 1.0f }, voice.bendRangeSemitones, "st", bendToText));
     layout.add (makeFloat (ids::velocity, "Velocity", { 0.0f, 100.0f }, voice.velocityAmount * 100.0f, "%", percentToText));
     layout.add (makeFloat (ids::outputLevel, "Output Level", { -24.0f, 6.0f, 0.1f }, defaults.outputLevelDb, "dB", dbToText));
+    layout.add (makeChoice (ids::modWheelTarget, "Mod Wheel", { "Off", "Cutoff", "LFO Depth" }, static_cast<int> (voice.modWheelTarget)));
+
+    const auto& drive = defaults.drive;
+    layout.add (makeFloat (ids::driveAmount, "Drive Amount", { 0.0f, 100.0f }, drive.amount * 100.0f, "%", percentToText));
+    layout.add (makeFloat (ids::driveTone, "Drive Tone", skewedRange (500.0f, 18000.0f, 4000.0f), drive.toneHz, "Hz", hzToText, textToHz));
+    layout.add (makeFloat (ids::driveMix, "Drive Mix", { 0.0f, 100.0f }, drive.mix * 100.0f, "%", percentToText));
+    layout.add (makeChoice (ids::driveSubThru, "Drive Sub Thru", { "Off", "On" }, drive.subThru ? 1 : 0));
+
+    const auto& lfo = defaults.lfo;
+    layout.add (makeChoice (ids::lfoWave, "LFO Wave", { "Sine", "Triangle", "Saw", "Square", "S&H" }, static_cast<int> (lfo.wave)));
+    layout.add (makeFloat (ids::lfoRate, "LFO Rate", skewedRange (Lfo::minRateHz, Lfo::maxRateHz, 2.0f), lfo.rateHz, "Hz", lfoHzToText, textToHz));
+    layout.add (makeChoice (ids::lfoSync, "LFO Sync", { "Free", "Sync" }, lfo.sync ? 1 : 0));
+    layout.add (makeChoice (ids::lfoDivision, "LFO Division", lfoDivisionNames(), lfo.division));
+    layout.add (makeChoice (ids::lfoRetrigger, "LFO Retrigger", { "Off", "On" }, lfo.retrigger ? 1 : 0));
+    layout.add (makeFloat (ids::lfoDepth, "LFO Depth", { 0.0f, 100.0f }, lfo.depth * 100.0f, "%", percentToText));
+    layout.add (makeChoice (ids::lfoTarget, "LFO Target", { "Body Cutoff", "Squelch Cutoff", "Pitch", "Pulse Width" }, static_cast<int> (lfo.target)));
 
     return layout;
 }
@@ -231,7 +256,19 @@ ParameterReader::ParameterReader (juce::AudioProcessorValueTreeState& state)
       accentThreshold (getRaw (state, paramIds::accentThreshold)),
       bendRange (getRaw (state, paramIds::bendRange)),
       velocity (getRaw (state, paramIds::velocity)),
-      outputLevel (getRaw (state, paramIds::outputLevel))
+      outputLevel (getRaw (state, paramIds::outputLevel)),
+      modWheelTarget (getRaw (state, paramIds::modWheelTarget)),
+      driveAmount (getRaw (state, paramIds::driveAmount)),
+      driveTone (getRaw (state, paramIds::driveTone)),
+      driveMix (getRaw (state, paramIds::driveMix)),
+      driveSubThru (getRaw (state, paramIds::driveSubThru)),
+      lfoWave (getRaw (state, paramIds::lfoWave)),
+      lfoRate (getRaw (state, paramIds::lfoRate)),
+      lfoSync (getRaw (state, paramIds::lfoSync)),
+      lfoDivision (getRaw (state, paramIds::lfoDivision)),
+      lfoRetrigger (getRaw (state, paramIds::lfoRetrigger)),
+      lfoDepth (getRaw (state, paramIds::lfoDepth)),
+      lfoTarget (getRaw (state, paramIds::lfoTarget))
 {
 }
 
@@ -282,7 +319,23 @@ RumblerParams ParameterReader::read() const
     voice.accentThreshold = juce::roundToInt (accentThreshold->load());
     voice.bendRangeSemitones = bendRange->load();
     voice.velocityAmount = velocity->load() / 100.0f;
+    voice.modWheelTarget = static_cast<ModWheelTarget> (choiceIndex (modWheelTarget, 3));
     p.outputLevelDb = outputLevel->load();
+
+    auto& drive = p.drive;
+    drive.amount = driveAmount->load() / 100.0f;
+    drive.toneHz = driveTone->load();
+    drive.mix = driveMix->load() / 100.0f;
+    drive.subThru = driveSubThru->load() >= 0.5f;
+
+    auto& lfo = p.lfo;
+    lfo.wave = static_cast<LfoWave> (choiceIndex (lfoWave, 5));
+    lfo.rateHz = lfoRate->load();
+    lfo.sync = lfoSync->load() >= 0.5f;
+    lfo.division = choiceIndex (lfoDivision, numLfoDivisions);
+    lfo.retrigger = lfoRetrigger->load() >= 0.5f;
+    lfo.depth = lfoDepth->load() / 100.0f;
+    lfo.target = static_cast<LfoTarget> (choiceIndex (lfoTarget, 4));
 
     return p;
 }

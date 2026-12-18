@@ -40,7 +40,12 @@ target_sources(Rumbler
         Source/dsp/Glide.cpp
         Source/dsp/Layers.cpp
         Source/dsp/RumblerEngine.cpp
+        Source/dsp/Drive.cpp
+        Source/dsp/Lfo.cpp
+        Source/Presets.cpp
         Source/ui/Lane.cpp
+        Source/ui/Controls.cpp
+        Source/ui/OutputDisplay.cpp
 )
 
 target_include_directories(Rumbler PRIVATE Source)

@@ -45,6 +45,34 @@ enum class GlideMode
     always  // glide on every note after the first
 };
 
+enum class LfoWave
+{
+    sine,
+    triangle,
+    saw,
+    square,
+    sampleAndHold
+};
+
+enum class LfoTarget
+{
+    bodyCutoff,
+    squelchCutoff,
+    pitch,
+    pulseWidth
+};
+
+enum class ModWheelTarget
+{
+    off,
+    cutoff,  // opens both filters
+    lfoDepth // raises the LFO depth towards 100 %
+};
+
+// Host-synced LFO cycle lengths, in quarter-note beats: 1/32, 1/16, 1/8, 1/4, 1/2, 1 bar, 2 bars, 4 bars (4/4).
+inline constexpr double lfoDivisionBeats[] { 0.125, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
+inline constexpr int numLfoDivisions = 8;
+
 struct AdsrParams
 {
     float attackMs = 2.0f;
@@ -99,6 +127,26 @@ struct SubParams
     bool mute = false;
 };
 
+// One saturation stage on the Squelch + Body mix (and the Sub, with Sub Thru).
+struct DriveParams
+{
+    float amount = 0.25f;     // 0..1; 0 is clean
+    float toneHz = 6000.0f;   // lowpass after the saturation
+    float mix = 1.0f;         // 0 = dry only, 1 = driven only
+    bool subThru = false;     // send the Sub through drive too
+};
+
+struct LfoParams
+{
+    LfoWave wave = LfoWave::triangle;
+    float rateHz = 2.0f;      // free rate
+    bool sync = false;        // use division and the host tempo instead of rateHz
+    int division = 2;         // index into lfoDivisionBeats (1/8)
+    bool retrigger = false;   // restart the cycle on each new note (not on slides)
+    float depth = 0.0f;       // 0..1
+    LfoTarget target = LfoTarget::bodyCutoff;
+};
+
 struct VoiceParams
 {
     float glideMs = 60.0f;
@@ -106,6 +154,7 @@ struct VoiceParams
     int accentThreshold = 100;      // MIDI velocity at or above which a note is accented
     float bendRangeSemitones = 2.0f;
     float velocityAmount = 0.5f;    // 0 = velocity ignored, 1 = full range
+    ModWheelTarget modWheelTarget = ModWheelTarget::lfoDepth;
 };
 
 struct RumblerParams
@@ -114,6 +163,8 @@ struct RumblerParams
     BodyParams body;
     SubParams sub;
     VoiceParams voice;
+    DriveParams drive;
+    LfoParams lfo;
     float outputLevelDb = 0.0f;
 };
 
