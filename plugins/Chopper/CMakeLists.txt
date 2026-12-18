@@ -35,6 +35,7 @@ target_sources(Chopper
         Source/Onsets.cpp
         Source/SamplePlayer.cpp
         Source/Pads.cpp
+        Source/Presets.cpp
         Source/SliceEngine.cpp
         Source/ui/ChopperTheme.cpp
         Source/ui/SampleDisplay.cpp
