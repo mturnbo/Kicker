@@ -90,7 +90,7 @@ void SquelchLayer::stop()
     accented = false;
 }
 
-float SquelchLayer::render (double note)
+float SquelchLayer::render (double note, float cutoffOctaves)
 {
     if (! amp.isActive())
         return 0.0f;
@@ -101,7 +101,7 @@ float SquelchLayer::render (double note)
     const float accentAmount = accented ? params.accent : 0.0f;
     const float accentSweep = accentEnv.next();
     const float octaves = envMod.getNextValue() * filterEnv.next() * envModOctaves
-                        + accentAmount * accentSweep * accentOctaves;
+                        + accentAmount * accentSweep * accentOctaves + cutoffOctaves;
     const float hz = std::min (cutoff.getNextValue() * std::exp2 (octaves), maxCutoffHz);
     filter.setParams (hz, std::min (1.0f, resonance.getNextValue() + accentAmount * accentResonance));
 
@@ -173,7 +173,7 @@ void BodyLayer::stop()
     filter.reset();
 }
 
-float BodyLayer::render (double note)
+float BodyLayer::render (double note, float cutoffOctaves, float pulseWidthOffset)
 {
     if (! amp.isActive())
         return 0.0f;
@@ -181,12 +181,13 @@ float BodyLayer::render (double note)
     osc1.setFrequency (noteToHz (note));
     osc2.setFrequency (noteToHz (note + static_cast<double> (params.osc2Semitones) + params.osc2Cents / 100.0));
 
-    const float width = pulseWidth.getNextValue();
+    const float width = std::clamp (pulseWidth.getNextValue() + pulseWidthOffset, 0.05f, 0.95f);
     const float mix = oscMix.getNextValue();
     const float input = (1.0f - mix) * osc1.next (params.osc1, width) + mix * osc2.next (params.osc2, width);
 
-    const float octaves = envAmount.getNextValue() * filterEnv.next() * envOctaves;
-    filter.setParams (params.filterMode, cutoff.getNextValue() * std::exp2 (octaves), resonance.getNextValue());
+    const float octaves = envAmount.getNextValue() * filterEnv.next() * envOctaves + cutoffOctaves;
+    const float hz = std::min (cutoff.getNextValue() * std::exp2 (octaves), maxCutoffHz);
+    filter.setParams (params.filterMode, hz, resonance.getNextValue());
     return filter.process (input) * amp.next();
 }
 

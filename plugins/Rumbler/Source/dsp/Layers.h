@@ -34,7 +34,8 @@ public:
     void noteRelease();
     // Silences the layer at once: envelopes and filter state cleared (All Sound Off).
     void stop();
-    float render (double note);
+    // cutoffOctaves: modulation (LFO, mod wheel) added to the cutoff, in octaves.
+    float render (double note, float cutoffOctaves = 0.0f);
     bool isActive() const { return amp.isActive(); }
     bool isAccented() const { return accented; }
     float getAccentSweep() const { return accentEnv.getValue(); }
@@ -65,7 +66,9 @@ public:
     void noteStart();
     void noteRelease();
     void stop();
-    float render (double note);
+    // cutoffOctaves: modulation added to the cutoff, in octaves; pulseWidthOffset: added to the pulse width
+    // (the sum is kept within 5..95 %).
+    float render (double note, float cutoffOctaves = 0.0f, float pulseWidthOffset = 0.0f);
     bool isActive() const { return amp.isActive(); }
 
 private:

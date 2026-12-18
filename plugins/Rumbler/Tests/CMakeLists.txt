@@ -6,6 +6,8 @@ add_executable(RumblerTests
     EngineTests.cpp
     PluginTests.cpp
     VersionTests.cpp
+    ModulationTests.cpp
+    PresetTests.cpp
 )
 
 # Link the plug-in's shared code (which already contains the compiled JUCE modules) and reuse its

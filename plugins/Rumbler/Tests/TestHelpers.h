@@ -35,6 +35,15 @@ inline float rms (const std::vector<float>& signal)
     return signal.empty() ? 0.0f : static_cast<float> (std::sqrt (sum / static_cast<double> (signal.size())));
 }
 
+// RMS of the sample-to-sample differences over the RMS: higher for a brighter sound.
+inline float brightness (const std::vector<float>& signal)
+{
+    std::vector<float> differences;
+    for (size_t i = 1; i < signal.size(); ++i)
+        differences.push_back (signal[i] - signal[i - 1]);
+    return rms (differences) / std::max (rms (signal), 1.0e-9f);
+}
+
 // Every sample is a normal number or exactly zero: no NaN, infinity or denormal.
 inline bool allClean (const std::vector<float>& signal)
 {

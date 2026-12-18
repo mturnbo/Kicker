@@ -62,9 +62,28 @@ inline constexpr auto accentThreshold = "accentThreshold";
 inline constexpr auto bendRange = "bendRange";
 inline constexpr auto velocity = "velocity";
 inline constexpr auto outputLevel = "outputLevel";
+inline constexpr auto modWheelTarget = "modWheelTarget";
+
+// Drive
+inline constexpr auto driveAmount = "driveAmount";
+inline constexpr auto driveTone = "driveTone";
+inline constexpr auto driveMix = "driveMix";
+inline constexpr auto driveSubThru = "driveSubThru";
+
+// LFO
+inline constexpr auto lfoWave = "lfoWave";
+inline constexpr auto lfoRate = "lfoRate";
+inline constexpr auto lfoSync = "lfoSync";
+inline constexpr auto lfoDivision = "lfoDivision";
+inline constexpr auto lfoRetrigger = "lfoRetrigger";
+inline constexpr auto lfoDepth = "lfoDepth";
+inline constexpr auto lfoTarget = "lfoTarget";
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+
+// The LFO Division choices, in lfoDivisionBeats order.
+juce::StringArray lfoDivisionNames();
 
 // Raw atomic pointers into the value tree, looked up once so the audio thread only does atomic loads.
 class ParameterReader
@@ -123,5 +142,19 @@ private:
     std::atomic<float>* bendRange;
     std::atomic<float>* velocity;
     std::atomic<float>* outputLevel;
+    std::atomic<float>* modWheelTarget;
+
+    std::atomic<float>* driveAmount;
+    std::atomic<float>* driveTone;
+    std::atomic<float>* driveMix;
+    std::atomic<float>* driveSubThru;
+
+    std::atomic<float>* lfoWave;
+    std::atomic<float>* lfoRate;
+    std::atomic<float>* lfoSync;
+    std::atomic<float>* lfoDivision;
+    std::atomic<float>* lfoRetrigger;
+    std::atomic<float>* lfoDepth;
+    std::atomic<float>* lfoTarget;
 };
 }
