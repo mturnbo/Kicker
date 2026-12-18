@@ -22,8 +22,9 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    // The longest release a note can have (Body and Sub release top out at 5 s).
-    double getTailLengthSeconds() const override { return 5.1; }
+    // How long sound can go on after the last note-off: the longest Body or Sub release, run all the way
+    // down to silence (about 8.3 s), plus a margin for the mixer smoothing.
+    double getTailLengthSeconds() const override;
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }

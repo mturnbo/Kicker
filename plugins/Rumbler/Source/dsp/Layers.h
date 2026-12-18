@@ -28,11 +28,17 @@ public:
     void prepare (double sampleRate);
     void setParams (const SquelchParams&);
     void noteStart (bool accent);
+    // A slide into an accented note from an unaccented one starts the accent sweep; the amp and filter
+    // envelopes carry on.
     void noteSlide (bool accent);
     void noteRelease();
+    // Silences the layer at once: envelopes and filter state cleared (All Sound Off).
+    void stop();
     float render (double note);
     bool isActive() const { return amp.isActive(); }
     bool isAccented() const { return accented; }
+    float getAccentSweep() const { return accentEnv.getValue(); }
+    float getFilterSweep() const { return filterEnv.getValue(); }
 
 private:
     void snapSmoothers();
@@ -58,6 +64,7 @@ public:
     void setParams (const BodyParams&);
     void noteStart();
     void noteRelease();
+    void stop();
     float render (double note);
     bool isActive() const { return amp.isActive(); }
 
@@ -84,6 +91,7 @@ public:
     void setParams (const SubParams&);
     void noteStart();
     void noteRelease();
+    void stop();
     float render (double note);
     bool isActive() const { return env.isActive(); }
 
@@ -99,6 +107,7 @@ private:
     juce::SmoothedValue<float> drive;
 };
 
-// Soft saturation for the Sub: tanh, normalised so a full-scale wave stays at full scale. drive 0..1.
+// Soft saturation for the Sub: tanh, normalised so a full-scale wave stays at full scale. drive 0..1;
+// at 0 the wave passes unchanged, and the curve bends further as Drive rises.
 float subSaturate (float x, float drive);
 }

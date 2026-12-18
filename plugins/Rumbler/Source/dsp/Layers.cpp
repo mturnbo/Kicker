@@ -71,12 +71,23 @@ void SquelchLayer::noteStart (bool accent)
 
 void SquelchLayer::noteSlide (bool accent)
 {
+    if (accent && ! accented)
+        accentEnv.trigger();
     accented = accent;
 }
 
 void SquelchLayer::noteRelease()
 {
     amp.noteOff();
+}
+
+void SquelchLayer::stop()
+{
+    amp.reset();
+    filterEnv.reset();
+    accentEnv.reset();
+    filter.reset();
+    accented = false;
 }
 
 float SquelchLayer::render (double note)
@@ -155,6 +166,13 @@ void BodyLayer::noteRelease()
     amp.noteOff();
 }
 
+void BodyLayer::stop()
+{
+    filterEnv.reset();
+    amp.reset();
+    filter.reset();
+}
+
 float BodyLayer::render (double note)
 {
     if (! amp.isActive())
@@ -176,7 +194,10 @@ float BodyLayer::render (double note)
 
 float subSaturate (float x, float drive)
 {
-    const float k = 1.0f + 5.0f * std::clamp (drive, 0.0f, 1.0f);
+    // tanh (k x) / tanh (k) tends to x as k falls to 0, so the curve starts from a straight line.
+    const float k = 6.0f * std::clamp (drive, 0.0f, 1.0f);
+    if (k < 1.0e-3f)
+        return x;
     return std::tanh (k * x) / std::tanh (k);
 }
 
@@ -223,6 +244,12 @@ void SubLayer::noteStart()
 void SubLayer::noteRelease()
 {
     env.noteOff();
+}
+
+void SubLayer::stop()
+{
+    env.reset();
+    lowCut.reset();
 }
 
 float SubLayer::render (double note)

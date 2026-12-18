@@ -8,6 +8,13 @@ RumblerAudioProcessor::RumblerAudioProcessor()
 {
 }
 
+double RumblerAudioProcessor::getTailLengthSeconds() const
+{
+    const auto maximum = [this] (const char* id) { return state.getParameter (id)->convertFrom0to1 (1.0f); };
+    const float longestRelease = std::max (maximum (rumbler::paramIds::bdAmpRelease), maximum (rumbler::paramIds::subRelease));
+    return rumbler::releaseLengthMs (longestRelease) / 1000.0 + 0.05;
+}
+
 void RumblerAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.setParams (parameters.read());
@@ -28,7 +35,9 @@ void RumblerAudioProcessor::handleMidi (const juce::MidiMessage& message)
         engine.noteOff (message.getNoteNumber());
     else if (message.isPitchWheel())
         engine.pitchWheel (message.getPitchWheelValue());
-    else if (message.isAllNotesOff() || message.isAllSoundOff())
+    else if (message.isAllSoundOff())
+        engine.allSoundOff();
+    else if (message.isAllNotesOff())
         engine.allNotesOff();
 }
 

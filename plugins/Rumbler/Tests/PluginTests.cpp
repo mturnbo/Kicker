@@ -201,3 +201,53 @@ TEST_CASE ("Write editor snapshot", "[.snapshot]")
     juce::PNGImageFormat png;
     REQUIRE (png.writeImageToStream (image, stream));
 }
+
+TEST_CASE ("The reported tail covers the longest release all the way to silence")
+{
+    RumblerAudioProcessor processor;
+    const double tail = processor.getTailLengthSeconds();
+
+    // Measure a held note at the longest Sub and Body releases.
+    rumbler::RumblerParams p;
+    p.body.ampEnv.releaseMs = 5000.0f;
+    p.sub.env.releaseMs = 5000.0f;
+    rumbler::RumblerEngine engine;
+    engine.setParams (p);
+    engine.prepare (48000.0);
+    engine.noteOn (36, 100);
+    std::vector<float> block (480);
+    for (int i = 0; i < 100; ++i)
+        engine.render (block.data(), 480);
+    engine.noteOff (36);
+
+    int samples = 0;
+    while (engine.isActive())
+    {
+        engine.render (block.data(), 480);
+        samples += 480;
+    }
+    const double measured = samples / 48000.0;
+    CAPTURE (tail, measured);
+    CHECK (measured > 8.0);
+    CHECK (tail >= measured);
+    CHECK (tail < measured + 0.2);
+}
+
+TEST_CASE ("CC 120 All Sound Off stops at once; CC 123 All Notes Off releases")
+{
+    auto afterMessage = [] (const juce::MidiMessage& message)
+    {
+        RumblerAudioProcessor processor;
+        processor.prepareToPlay (48000.0, 4800);
+        juce::MidiBuffer on;
+        on.addEvent (juce::MidiMessage::noteOn (1, 36, static_cast<juce::uint8> (100)), 0);
+        play (processor, on);
+
+        juce::MidiBuffer panic;
+        panic.addEvent (message, 0);
+        return play (processor, panic, 2400).getMagnitude (0, 0, 2400);
+    };
+
+    CHECK (juce::exactlyEqual (afterMessage (juce::MidiMessage::allSoundOff (1)), 0.0f));
+    CHECK (afterMessage (juce::MidiMessage::allNotesOff (1)) > 0.01f);
+}

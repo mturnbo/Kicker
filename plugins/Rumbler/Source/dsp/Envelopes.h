@@ -55,6 +55,13 @@ private:
     float coeff = 0.0f;
 };
 
+// Below this an envelope counts as finished and snaps to 0, so nothing decays into denormals.
+inline constexpr float envelopeSilence = 1.0e-5f;
+
 // Per-sample coefficient for an exponential fall of 60 dB over timeMs.
 float decayCoefficient (float timeMs, double sampleRate);
+
+// How long a release set to releaseMs actually runs from full level until the envelope goes idle: it falls
+// 60 dB over releaseMs and stops at envelopeSilence (-100 dB), so 5/3 of the set time.
+float releaseLengthMs (float releaseMs);
 }

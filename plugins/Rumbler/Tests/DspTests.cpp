@@ -265,3 +265,43 @@ TEST_CASE ("Sub saturation keeps full scale at full scale and adds harmonics as 
     // Harder drive lifts quieter parts of the wave towards full scale.
     CHECK (subSaturate (0.3f, 1.0f) > subSaturate (0.3f, 0.0f));
 }
+
+TEST_CASE ("Sub Drive at zero leaves the wave untouched")
+{
+    for (const float x : { -1.0f, -0.7f, -0.3f, 0.0f, 0.3f, 0.5f, 1.0f })
+        CHECK (juce::exactlyEqual (subSaturate (x, 0.0f), x));
+
+    // A touch of drive is still close to clean, and the curve bends further as Drive rises.
+    CHECK_THAT (subSaturate (0.3f, 0.01f), WithinAbs (0.3, 0.001));
+    float previous = 0.3f;
+    for (const float drive : { 0.1f, 0.25f, 0.5f, 0.75f, 1.0f })
+    {
+        const float y = subSaturate (0.3f, drive);
+        CHECK (y > previous);
+        previous = y;
+    }
+}
+
+TEST_CASE ("releaseLengthMs matches how long a release really runs")
+{
+    for (const float releaseMs : { 5.0f, 150.0f, 5000.0f })
+    {
+        CAPTURE (releaseMs);
+        Adsr env;
+        env.prepare (testing::sampleRate);
+        env.setParams ({ 0.5f, 5.0f, 1.0f, releaseMs });
+        env.noteOn();
+        for (int i = 0; i < testing::samplesFor (10.0); ++i)
+            env.next();
+        env.noteOff();
+
+        int samples = 0;
+        while (env.isActive())
+        {
+            env.next();
+            ++samples;
+        }
+        const double measuredMs = samples * 1000.0 / testing::sampleRate;
+        CHECK_THAT (measuredMs, WithinRel (static_cast<double> (releaseLengthMs (releaseMs)), 0.001));
+    }
+}

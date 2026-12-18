@@ -7,8 +7,12 @@ namespace rumbler
 {
 namespace
 {
-// Below this an envelope counts as finished and snaps to 0, so nothing decays into denormals.
-constexpr float silence = 1.0e-5f;
+constexpr float silence = envelopeSilence;
+}
+
+float releaseLengthMs (float releaseMs)
+{
+    return releaseMs * static_cast<float> (std::log (static_cast<double> (envelopeSilence)) / std::log (0.001));
 }
 
 float decayCoefficient (float timeMs, double sampleRate)

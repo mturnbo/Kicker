@@ -310,3 +310,99 @@ TEST_CASE ("Changing the Squelch cutoff mid-note is smoothed, with no jump in th
     }
     CHECK (largestStep < 0.2f);
 }
+
+TEST_CASE ("Sliding from an unaccented note into an accented one starts the accent sweep, and nothing else")
+{
+    RumblerParams p = testing::solo (Solo::squelch);
+    p.squelch.ampDecayMs = 3000.0f;
+    RumblerEngine engine;
+    testing::prepare (engine, p);
+
+    engine.noteOn (36, 60);
+    testing::render (engine, 300.0);
+    const auto& squelch = engine.getSquelch();
+    CHECK (juce::exactlyEqual (squelch.getAccentSweep(), 0.0f));
+    const float filterSweepBefore = squelch.getFilterSweep();
+
+    engine.noteOn (43, 127); // slide into an accent
+    CHECK (squelch.isAccented());
+    CHECK (juce::exactlyEqual (squelch.getAccentSweep(), 1.0f));
+    // The main filter envelope wasn't restarted, and the note keeps sounding without a new attack.
+    CHECK (squelch.getFilterSweep() <= filterSweepBefore);
+    CHECK (testing::peak (testing::render (engine, 50.0)) > 0.01f);
+
+    // A slide from one accented note into another keeps the sweep already running.
+    testing::render (engine, 300.0);
+    const float sweepBefore = squelch.getAccentSweep();
+    engine.noteOn (48, 127);
+    CHECK (juce::exactlyEqual (squelch.getAccentSweep(), sweepBefore));
+
+    // Sliding into an unaccented note clears the accent.
+    engine.noteOn (50, 60);
+    CHECK_FALSE (squelch.isAccented());
+}
+
+TEST_CASE ("An accented slide opens the filter, then closes as the accent sweep ends")
+{
+    // How bright a stretch is: the level of its sample-to-sample change relative to its level.
+    auto brightness = [] (const std::vector<float>& signal)
+    {
+        std::vector<float> change (signal.size() - 1);
+        for (size_t i = 1; i < signal.size(); ++i)
+            change[i - 1] = signal[i] - signal[i - 1];
+        return testing::rms (change) / testing::rms (signal);
+    };
+
+    // No filter envelope, so only the accent sweep can move the cutoff.
+    RumblerParams p = testing::solo (Solo::squelch);
+    p.squelch.accent = 1.0f;
+    p.squelch.envMod = 0.0f;
+    p.squelch.cutoffHz = 200.0f;
+    p.squelch.ampDecayMs = 3000.0f;
+    RumblerEngine engine;
+    testing::prepare (engine, p);
+    engine.noteOn (36, 60);
+    testing::render (engine, 300.0);
+
+    engine.noteOn (43, 127);
+    const auto during = testing::render (engine, 40.0);
+    testing::render (engine, 600.0);
+    const auto after = testing::render (engine, 40.0);
+    CHECK (brightness (during) > brightness (after) * 1.5f);
+}
+
+TEST_CASE ("All Sound Off silences at once, without a release")
+{
+    RumblerParams p;
+    p.body.ampEnv.releaseMs = 2000.0f;
+    p.sub.env.releaseMs = 2000.0f;
+    RumblerEngine engine;
+    testing::prepare (engine, p);
+    engine.noteOn (36, 100);
+    testing::render (engine, 100.0);
+
+    engine.allSoundOff();
+    CHECK_FALSE (engine.isActive());
+    CHECK (engine.getTracker().getNumHeld() == 0);
+    CHECK (testing::allZero (testing::render (engine, 50.0)));
+
+    // The next note plays normally.
+    engine.noteOn (40, 100);
+    CHECK (testing::peak (testing::render (engine, 50.0)) > 0.01f);
+}
+
+TEST_CASE ("All Notes Off lets the releases ring")
+{
+    RumblerParams p;
+    p.body.ampEnv.releaseMs = 500.0f;
+    p.sub.env.releaseMs = 500.0f;
+    RumblerEngine engine;
+    testing::prepare (engine, p);
+    engine.noteOn (36, 100);
+    testing::render (engine, 100.0);
+
+    engine.allNotesOff();
+    CHECK (testing::peak (testing::render (engine, 100.0)) > 0.01f);
+    testing::render (engine, 1500.0);
+    CHECK_FALSE (engine.isActive());
+}

@@ -76,6 +76,14 @@ void RumblerEngine::allNotesOff()
     sub.noteRelease();
 }
 
+void RumblerEngine::allSoundOff()
+{
+    tracker.reset();
+    squelch.stop();
+    body.stop();
+    sub.stop();
+}
+
 void RumblerEngine::moveTo (int note, bool withGlide)
 {
     if (withGlide)

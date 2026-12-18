@@ -28,8 +28,10 @@ public:
     void noteOff (int note);
     // MIDI pitch wheel position, 0..16383 with 8192 at the centre.
     void pitchWheel (int value);
-    // All Notes Off / All Sound Off: release everything.
+    // All Notes Off (CC 123): release every note, letting the releases ring.
     void allNotesOff();
+    // All Sound Off (CC 120): silence at once, with no release.
+    void allSoundOff();
 
     void render (float* output, int numSamples);
 
