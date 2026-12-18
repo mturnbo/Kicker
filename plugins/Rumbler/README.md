@@ -14,7 +14,7 @@ On screen, the ••• button on the Body lane opens the LFO's wave, target, s
 
 User presets are files in `~/Library/Audio/Presets/mturnbo/Rumbler`; save, rename and delete them from the preset pill's menu. Rumbler has no factory presets.
 
-Version 0.1.0 is in progress; see [CHANGELOG.md](CHANGELOG.md).
+The current version is 0.1.0; see [CHANGELOG.md](CHANGELOG.md).
 
 ## Build
 
