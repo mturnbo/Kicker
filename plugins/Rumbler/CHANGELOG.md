@@ -4,6 +4,10 @@ All notable changes to Rumbler are documented here. The format follows [Keep a C
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-18
+
+First release.
+
 ### Added
 - New plug-in: Rumbler, a mono bass synth instrument (VST3, AU and standalone; `aumu Rmbl Mtrn`) with three layers that play together (MTU-88).
 - Squelch layer: one band-limited saw or square oscillator (Tune ±12 st) into a 24 dB/oct resonant ladder lowpass (Cutoff 20 Hz to 12 kHz, Resonance up to just below self-oscillation), a decaying filter envelope (Decay 30 ms to 2.5 s) with Env Mod, Accent (more level, cutoff and resonance on accented notes) and a gate-style amp envelope (Amp Decay 30 ms to 3 s) (MTU-88).
